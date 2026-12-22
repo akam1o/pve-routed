@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.1 - 2026-12-22
+
+### Added
+
+- Multiple fixed pools per bridge via `networks[].fixed_pools` (for example mixed `/24` and `/23` pools); legacy `fixed_pool` remains supported.
+- Optional `networks[].gateway` and VM `ipconfigN` without `gw` for gateway-less `/32` networks.
+- Sensible defaults for operational configuration sections: `mode`, `proxmox`, `events`, `reconcile`, `frr` paths/timeouts/tag, `metrics`, and `source_guard`.
+- Automatic exclusion of gateway, network, and broadcast addresses for every fixed pool.
+- `source_accept_ranges` defaults to all fixed pools plus `bgp.vip_pool`; `bgp_peers[].maximum_prefix` defaults to the allowed-prefix count.
+- Ansible role can render a minimal config from variables and can skip package installation when no deb path is provided.
+
+### Changed
+
+- Metrics are enabled by default on `127.0.0.1:9810`; set `metrics.listen: off` to disable.
+- Documentation reorganized from `docs/design.md` to `docs/architecture.md`; README rewritten.
+
 ## 0.1.0 - 2026-12-22
 
 Initial release.

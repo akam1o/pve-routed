@@ -197,10 +197,91 @@ func Load(data []byte) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
+	cfg.applyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// applyDefaults fills in the operational defaults so ordinary deployments do
+// not need to repeat the Proxmox/event/reconcile boilerplate.
+func (c *Config) applyDefaults() {
+	if c.Mode == "" {
+		c.Mode = "dry-run"
+	}
+	if c.Proxmox.Node == "" {
+		c.Proxmox.Node = "auto"
+	}
+	if c.Proxmox.Endpoint == "" {
+		c.Proxmox.Endpoint = "https://127.0.0.1:8006"
+	}
+	if c.Proxmox.TokenFile == "" {
+		c.Proxmox.TokenFile = "/etc/pve-routed/api-token"
+	}
+	if c.Proxmox.CAFile == "" {
+		c.Proxmox.CAFile = "/etc/pve/pve-root-ca.pem"
+	}
+	if c.Events.TAPPattern == "" {
+		c.Events.TAPPattern = `^tap([0-9]+)i([0-9]+)$`
+	}
+	if c.Events.QEMUSource == "" {
+		c.Events.QEMUSource = "auto"
+	}
+	if c.Events.Debounce == 0 {
+		c.Events.Debounce = Duration(20 * time.Millisecond)
+	}
+	if c.Events.QueueCapacity == 0 {
+		c.Events.QueueCapacity = 4096
+	}
+	if c.Events.APIConcurrency == 0 {
+		c.Events.APIConcurrency = 8
+	}
+	if c.Reconcile.InventoryInterval == 0 {
+		c.Reconcile.InventoryInterval = Duration(10 * time.Second)
+	}
+	if c.Reconcile.TransitionInterval == 0 {
+		c.Reconcile.TransitionInterval = Duration(100 * time.Millisecond)
+	}
+	if c.Reconcile.TransitionBurst == 0 {
+		c.Reconcile.TransitionBurst = Duration(5 * time.Second)
+	}
+	if c.Reconcile.TransitionBackoffMax == 0 {
+		c.Reconcile.TransitionBackoffMax = Duration(time.Second)
+	}
+	if c.Reconcile.FullInterval == 0 {
+		c.Reconcile.FullInterval = Duration(30 * time.Second)
+	}
+	if c.Reconcile.ConfigCacheTTL == 0 {
+		c.Reconcile.ConfigCacheTTL = Duration(10 * time.Second)
+	}
+	if c.Reconcile.RetryMin == 0 {
+		c.Reconcile.RetryMin = Duration(time.Second)
+	}
+	if c.Reconcile.RetryMax == 0 {
+		c.Reconcile.RetryMax = Duration(30 * time.Second)
+	}
+	if c.FRR.Vtysh == "" {
+		c.FRR.Vtysh = "/usr/bin/vtysh"
+	}
+	if c.FRR.Timeout == 0 {
+		c.FRR.Timeout = Duration(3 * time.Second)
+	}
+	if c.FRR.StaticTag == 0 {
+		c.FRR.StaticTag = 42000
+	}
+	if c.Metrics.Listen == "" {
+		c.Metrics.Listen = "127.0.0.1:9810"
+	}
+	if c.Metrics.Listen == "off" || c.Metrics.Listen == "none" {
+		c.Metrics.Listen = ""
+	}
+	if c.SourceGuard.Nft == "" {
+		c.SourceGuard.Nft = "/usr/sbin/nft"
+	}
+	if c.SourceGuard.Timeout == 0 {
+		c.SourceGuard.Timeout = Duration(3 * time.Second)
+	}
 }
 
 func rejectDuplicateKeys(data []byte) error {

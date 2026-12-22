@@ -87,55 +87,43 @@ Invalid configs are rejected and the previous good config is kept.
 
 ## Configuration Example
 
+Most operational settings have defaults. A minimal config needs only the host FRR ASN and the managed network:
+
 ```yaml
-mode: dry-run
-proxmox:
-  node: auto
-  endpoint: https://127.0.0.1:8006
-  token_file: /etc/pve-routed/api-token
-  ca_file: /etc/pve/pve-root-ca.pem
-events:
-  tap_pattern: '^tap([0-9]+)i([0-9]+)$'
-  qemu_source: auto
-  debounce: 20ms
-  queue_capacity: 4096
-  api_concurrency: 8
-reconcile:
-  inventory_interval: 10s
-  transition_interval: 100ms
-  transition_burst: 5s
-  transition_backoff_max: 1s
-  full_interval: 30s
-  config_cache_ttl: 10s
-  retry_min: 1s
-  retry_max: 30s
 frr:
   asn: 65101
-  vtysh: /usr/bin/vtysh
-  timeout: 3s
-  static_tag: 42000
+
 networks:
   - bridge: vmbr_bgp
     gateway: 10.66.100.1
     fixed_pool: 10.66.100.0/24
-    excluded_addresses: [10.66.100.0, 10.66.100.1, 10.66.100.255]
-    source_accept_ranges: [10.66.100.0/24, 10.66.101.0/24]
     bgp:
       tag: bgp-peer
       peer_group: PVE-VM
       local_as: 65200
       remote_as: 65300
       vip_pool: 10.66.101.0/24
+
 bgp_peers:
   - vmid: 201
     nic: net0
     allowed_prefixes: [10.66.101.100/32]
-    maximum_prefix: 1
-metrics:
-  listen: 127.0.0.1:9810
 ```
 
-See [examples/config.yaml](examples/config.yaml) for the full example.
+Defaults applied automatically:
+
+- `mode`: `dry-run`
+- `proxmox`: local endpoint `https://127.0.0.1:8006`, token `/etc/pve-routed/api-token`, CA `/etc/pve/pve-root-ca.pem`, node `auto`
+- `events`: TAP pattern, `qemu_source: auto`, 20ms debounce, queue 4096, API concurrency 8
+- `reconcile`: inventory 10s, transition 100ms/5s/1s, full 30s, cache TTL 10s, retry 1s/30s
+- `frr`: `/usr/bin/vtysh`, timeout 3s, static tag 42000
+- `metrics`: `127.0.0.1:9810` (set `listen: off` to disable)
+- `source_guard`: disabled, `/usr/sbin/nft`, timeout 3s
+- `excluded_addresses`: gateway, network, and broadcast are excluded automatically
+- `source_accept_ranges`: defaults to `fixed_pool` plus `bgp.vip_pool`
+- `bgp_peers[].maximum_prefix`: defaults to the number of allowed prefixes
+
+See [examples/config.yaml](examples/config.yaml) for the annotated example.
 
 ## CLI
 

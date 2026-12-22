@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const sampleConfig = `
@@ -94,6 +95,70 @@ func TestDefaultsSourceAcceptRanges(t *testing.T) {
 	n, _ := cfg.Network("vmbr_bgp")
 	if len(n.AcceptRanges) != 2 {
 		t.Fatalf("default accept ranges = %v", n.AcceptRanges)
+	}
+}
+
+func TestOperationalDefaults(t *testing.T) {
+	minimal := `
+frr:
+  asn: 65101
+networks:
+  - bridge: vmbr_bgp
+    gateway: 10.66.100.1
+    fixed_pool: 10.66.100.0/24
+`
+	cfg, err := Load([]byte(minimal))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Mode != "dry-run" {
+		t.Fatalf("mode default = %q", cfg.Mode)
+	}
+	if cfg.Proxmox.Node != "auto" || cfg.Proxmox.Endpoint != "https://127.0.0.1:8006" ||
+		cfg.Proxmox.TokenFile != "/etc/pve-routed/api-token" || cfg.Proxmox.CAFile != "/etc/pve/pve-root-ca.pem" {
+		t.Fatalf("proxmox defaults = %+v", cfg.Proxmox)
+	}
+	if cfg.Events.TAPPattern != `^tap([0-9]+)i([0-9]+)$` || cfg.Events.QEMUSource != "auto" ||
+		cfg.Events.Debounce.Std() != 20*time.Millisecond || cfg.Events.QueueCapacity != 4096 || cfg.Events.APIConcurrency != 8 {
+		t.Fatalf("events defaults = %+v", cfg.Events)
+	}
+	if cfg.Reconcile.InventoryInterval.Std() != 10*time.Second ||
+		cfg.Reconcile.TransitionInterval.Std() != 100*time.Millisecond ||
+		cfg.Reconcile.TransitionBurst.Std() != 5*time.Second ||
+		cfg.Reconcile.TransitionBackoffMax.Std() != time.Second ||
+		cfg.Reconcile.FullInterval.Std() != 30*time.Second ||
+		cfg.Reconcile.ConfigCacheTTL.Std() != 10*time.Second ||
+		cfg.Reconcile.RetryMin.Std() != time.Second ||
+		cfg.Reconcile.RetryMax.Std() != 30*time.Second {
+		t.Fatalf("reconcile defaults = %+v", cfg.Reconcile)
+	}
+	if cfg.FRR.Vtysh != "/usr/bin/vtysh" || cfg.FRR.Timeout.Std() != 3*time.Second || cfg.FRR.StaticTag != 42000 {
+		t.Fatalf("frr defaults = %+v", cfg.FRR)
+	}
+	if cfg.Metrics.Listen != "127.0.0.1:9810" {
+		t.Fatalf("metrics default = %q", cfg.Metrics.Listen)
+	}
+	if cfg.SourceGuard.Nft != "/usr/sbin/nft" || cfg.SourceGuard.Timeout.Std() != 3*time.Second {
+		t.Fatalf("source_guard defaults = %+v", cfg.SourceGuard)
+	}
+}
+
+func TestMetricsCanBeDisabled(t *testing.T) {
+	cfg, err := Load([]byte(`
+metrics:
+  listen: off
+frr:
+  asn: 65101
+networks:
+  - bridge: vmbr_bgp
+    gateway: 10.66.100.1
+    fixed_pool: 10.66.100.0/24
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Metrics.Listen != "" {
+		t.Fatalf("metrics listen = %q", cfg.Metrics.Listen)
 	}
 }
 

@@ -114,4 +114,10 @@ source_guard:
   timeout: 3s
 ```
 
-When enabled in active mode, pve-routed atomically rebuilds `table inet pve_routed` with per-TAP source checks.
+When enabled in active mode, pve-routed atomically rebuilds `table inet pve_routed` with per-TAP source checks. To remove the table explicitly:
+
+```bash
+pve-routedctl source-guard -config /etc/pve-routed/config.yaml -cleanup -apply
+```
+
+Use `pve-routedctl explain -vmid <id> -read-frr` to compare desired ownership/routes/peers with the current FRR running-config.

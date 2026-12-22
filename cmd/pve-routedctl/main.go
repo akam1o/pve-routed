@@ -417,6 +417,7 @@ func cmdExplain(args []string) error {
 	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
 	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
 	vmid := fs.Int("vmid", 0, "VMID to explain")
+	readFRR := fs.Bool("read-frr", false, "show current FRR running-config presence")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -425,9 +426,18 @@ func cmdExplain(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	_, d, drifts, res, err := loadEval(ctx, *path)
+	cfg, d, drifts, res, err := loadEval(ctx, *path)
 	if err != nil {
 		return err
+	}
+	var current frr.Current
+	if *readFRR {
+		runner := &frr.VtyshRunner{Path: cfg.FRR.Vtysh, Timeout: cfg.FRR.Timeout.Std()}
+		text, err := runner.ShowRunningConfig(ctx)
+		if err != nil {
+			return err
+		}
+		current = frr.ParseRunningConfig(text, cfg)
 	}
 	found := false
 	for _, dec := range res.Ownership.Decisions {
@@ -449,6 +459,12 @@ func cmdExplain(args []string) error {
 			fmt.Printf("  peer=group=%s max_prefix=%d allowed=%v description=%s\n", p.PeerGroup, p.MaximumPrefix, p.AllowedPrefixes, p.Description)
 		} else {
 			fmt.Println("  peer=none")
+		}
+		if *readFRR {
+			_, routeOK := current.StaticRoutes[dec.IP.String()]
+			_, networkOK := current.Networks[dec.IP.String()]
+			_, peerOK := current.Peers[dec.IP.String()]
+			fmt.Printf("  current route=%v network=%v peer=%v\n", routeOK, networkOK, peerOK)
 		}
 	}
 	for _, e := range d.Excluded {

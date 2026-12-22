@@ -28,7 +28,8 @@ Key variables (see `roles/pve_routed/defaults/main.yml`):
 - `pve_routed_config_src`: local config file to copy; empty renders `config.yaml.j2`
 - `pve_routed_mode`: `dry-run` or `active`
 - `pve_routed_bridge`: bridge name, default `vmbr_bgp`
-- `pve_routed_gateway`: common gateway IP; set to `""` for a gateway-less bridge
+- `pve_routed_gateway`: optional next-hop address placed on the bridge; empty by default because L3 `/32` networking has no gateway concept
+- `pve_routed_frr_update_source`: optional BGP `update-source` for the VM peer group; set separately when needed
 - `pve_routed_fixed_pools`: list of fixed pools on the bridge (multiple `/24`, `/23`, etc.)
 - `pve_routed_bgp_enabled`, `pve_routed_bgp_*`, `pve_routed_bgp_peers`: BGP config for generated config
 - `pve_routed_manage_bridge`: write `/etc/network/interfaces.d/pve-routed-<bridge>`

@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-`pve-routed` is a per-node daemon and management CLI that advertises fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric. Each Proxmox host acts as an L3 ToR for its local VMs: VMs use `/32` addresses and a common gateway, while the host's FRR advertises the VM `/32` routes and accepts authorized VIP advertisements from VM-resident FRR.
+`pve-routed` is a per-node daemon and management CLI that advertises fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric. Each Proxmox host acts as an L3 ToR for its local VMs: VMs use `/32` addresses, while the host's FRR advertises the VM `/32` routes and accepts authorized VIP advertisements from VM-resident FRR. The L3 `/32` model does not define a subnet or gateway concept.
 
 The implementation targets **Proxmox VE 9.x / Debian 13 (`trixie`)** and Linux `amd64`/`arm64`. Proxmox VE 8.x / Debian 12 is not supported.
 
@@ -10,7 +10,7 @@ The implementation targets **Proxmox VE 9.x / Debian 13 (`trixie`)** and Linux `
 
 ### Goals
 
-- VM users configure only a target bridge, a fixed IPv4 `/32`, and the common gateway through Proxmox Network and Cloud-Init.
+- VM users configure only a target bridge and a fixed IPv4 `/32` through Proxmox Network and Cloud-Init. Any guest default next hop, if needed, is configured separately by the deployment.
 - The node running a VM advertises its fixed `/32`; stop, live migration, and HA restart move or withdraw ownership.
 - No hookscripts, guest-agent dependency, notification sockets, central controller, distributed database, or custom leader election.
 - Keep existing BGP unnumbered Leaf connectivity over IPv6 link-local addresses.
@@ -28,13 +28,12 @@ The implementation targets **Proxmox VE 9.x / Debian 13 (`trixie`)** and Linux `
 |---|---|---|
 | Existing Leaf-facing host interfaces | Existing host configuration | BGP unnumbered with Leaf, ECMP IPv4 default |
 | Host representative IP | Ansible | `10.66.12.38/32` |
-| VM Gateway | Ansible | `10.66.100.1/32`, `02:00:00:00:00:01` on each host's isolated `vmbr_bgp` |
-| VM fixed IP | Proxmox `ipconfigN` | Allowed `/32` in `10.66.100.0/24` |
+| VM fixed IP | Proxmox `ipconfigN` | Allowed `/32` in configured fixed pools (e.g. mixed `/24` and `/23`) |
 | Fixed IP route and advertisement | `pve-routed` → FRR | Tagged `ip route` and explicit BGP `network` |
 | VIP | Keepalived and FRR in the VM | e.g. `10.66.101.100/32` |
 | Peer authorization and VIP allowlist | Administrator | Per VMID and NIC |
 
-Each host has an isolated `vmbr_bgp` with no physical ports and no cross-host L2 connection. VMs ARP for the common gateway; the host routes at L3. The gateway IP and MAC are identical on every host so guest ARP entries remain valid after live migration. A bridge can carry multiple fixed pools (`fixed_pools`, e.g. mixed `/24` and `/23`); the gateway is optional for gateway-less `/32` networks, and VM `ipconfigN` may omit `gw`.
+Each host has an isolated `vmbr_bgp` with no physical ports and no cross-host L2 connection. VMs are addressed as `/32` and the host routes them at L3; there is no shared subnet or gateway address in the fabric. A bridge can carry multiple fixed pools (`fixed_pools`, e.g. mixed `/24` and `/23`). Any guest default next hop is deployment-specific and is not modeled by `pve-routed`; VM `ipconfigN` may omit `gw`.
 
 Host responsibilities configured outside the daemon:
 
@@ -188,7 +187,7 @@ Verified on PVE 9.3.1 / Debian 13.8 / FRR 10.6.1:
 - Real PVE API read-only discovery (42 VMs, `complete=true`, temporary `PVEAuditor` token removed afterward).
 - Host FRR ↔ VM FRR eBGP session, unauthorized prefix rejection, authorized VIP learning and FIB installation.
 - Keepalived 2.3.3 unicast VRRP over L3 with VIP failover.
-- Cloud-Init 25.1.4 `/32` conversion; ifupdown2 3.3.0 creates `default ... onlink` and reaches the gateway.
+- Cloud-Init 25.1.4 `/32` conversion; ifupdown2 3.3.0 creates an on-link default route when a next hop is configured.
 - Isolated end-to-end `pve-routed` binary with real FRR and fake PVE API, plus resident daemon LinkWatcher/SIGHUP/pidfd checks.
 - Source guard nftables allow/drop and cleanup behavior.
 - Real VM acceptance on two empty cluster nodes: Ansible role apply, VM `/32` network and SSH, live migration, and HA stop/start route movement. A ~8 second no-route window was observed on the migration destination; see `CHANGELOG.md`.

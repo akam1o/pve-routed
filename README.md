@@ -1,6 +1,6 @@
 # pve-routed
 
-`pve-routed` is a per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric. Each Proxmox host acts as an L3 ToR: VMs use a `/32` address and a common gateway on an isolated bridge, while the host's FRR advertises VM routes and accepts authorized VIP advertisements from VM-resident FRR.
+`pve-routed` is a per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric. Each Proxmox host acts as an L3 ToR: VMs use `/32` addresses on an isolated bridge, while the host's FRR advertises VM routes and accepts authorized VIP advertisements from VM-resident FRR. The L3 `/32` model does not define a subnet or gateway concept.
 
 See [docs/architecture.md](docs/architecture.md) for the architecture and [docs/operations.md](docs/operations.md) for rollout, reload, failure handling, and withdrawal.
 
@@ -95,7 +95,6 @@ frr:
 
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1   # optional; omit for gateway-less /32 use
     fixed_pools:
       - 10.66.100.0/24
       - 10.66.102.0/23
@@ -112,7 +111,7 @@ bgp_peers:
     allowed_prefixes: [10.66.101.100/32]
 ```
 
-Multiple fixed pools can be mixed on the same bridge via `fixed_pools` (the legacy single `fixed_pool` is also accepted). Each pool automatically excludes its network and broadcast addresses; the gateway is excluded when configured.
+Multiple fixed pools can be mixed on the same bridge via `fixed_pools` (the legacy single `fixed_pool` is also accepted). Each pool automatically excludes its network and broadcast addresses. Any guest default next hop, if needed, is configured separately by the deployment.
 
 Defaults applied automatically:
 
@@ -123,7 +122,7 @@ Defaults applied automatically:
 - `frr`: `/usr/bin/vtysh`, timeout 3s, static tag 42000
 - `metrics`: `127.0.0.1:9810` (set `listen: off` to disable)
 - `source_guard`: disabled, `/usr/sbin/nft`, timeout 3s
-- `excluded_addresses`: gateway, network, and broadcast are excluded automatically
+- `excluded_addresses`: network and broadcast addresses are excluded automatically
 - `source_accept_ranges`: defaults to all `fixed_pools` plus `bgp.vip_pool`
 - `bgp_peers[].maximum_prefix`: defaults to the number of allowed prefixes
 

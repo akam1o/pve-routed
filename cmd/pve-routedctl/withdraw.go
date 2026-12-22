@@ -10,6 +10,7 @@ import (
 	"github.com/akam1o/pve-routed/internal/config"
 	"github.com/akam1o/pve-routed/internal/frr"
 	"github.com/akam1o/pve-routed/internal/ownership"
+	"github.com/akam1o/pve-routed/internal/sourceguard"
 	"github.com/akam1o/pve-routed/internal/state"
 )
 
@@ -90,6 +91,12 @@ func cmdWithdraw(args []string) error {
 				case <-time.After(100 * time.Millisecond):
 				}
 			}
+		}
+	}
+	if cfg.SourceGuard.Enabled {
+		applier := &sourceguard.NftApplier{Path: cfg.SourceGuard.Nft, Timeout: cfg.SourceGuard.Timeout.Std()}
+		if err := applier.Apply(ctx, sourceguard.CleanupNftables()); err != nil {
+			return fmt.Errorf("remove source guard: %w", err)
 		}
 	}
 	if err := state.Save(*statePath, map[ownership.RecordKey]ownership.Record{}); err != nil {

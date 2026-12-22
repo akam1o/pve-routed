@@ -90,6 +90,7 @@ journalctl -u pve-routed -f
 pve-routedctl withdraw -config /etc/pve-routed/config.yaml
 
 # Actually withdraw and clear local ownership state.
+# If source_guard.enabled is true, the pve_routed nftables table is removed too.
 pve-routedctl withdraw -config /etc/pve-routed/config.yaml -apply
 ```
 

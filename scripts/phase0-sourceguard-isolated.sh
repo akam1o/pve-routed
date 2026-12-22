@@ -82,4 +82,12 @@ if ip netns exec sender ping -c 1 -W 1 -I 192.0.2.1 10.66.100.1 >/dev/null 2>&1;
   exit 1
 fi
 
+# Explicit cleanup removes the table and restores connectivity.
+"$BIN" source-guard -config "$TMP/config.yaml" -cleanup -apply >/dev/null
+if nft list table inet pve_routed >/dev/null 2>&1; then
+  echo "source guard table still exists after cleanup" >&2
+  exit 1
+fi
+ip netns exec sender ping -c 1 -W 1 -I 192.0.2.1 10.66.100.1 >/dev/null
+
 echo "isolated source guard check passed"

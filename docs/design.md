@@ -435,4 +435,5 @@ The resident `pve-routed` daemon (not `-once`) was verified in an isolated names
 - A TAP-like veth interface and allowed source `10.66.100.11/32` could ping the gateway before and after applying the table.
 - A source outside `source_accept_ranges` (`192.0.2.1/32`) was dropped after applying the table.
 - The generated `table inet pve_routed` contained the per-TAP rule.
+- Explicit cleanup (`source-guard -cleanup -apply`) removed the table and restored connectivity for the previously dropped source.
 - Reproducible script: `scripts/phase0-sourceguard-isolated.sh`.

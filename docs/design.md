@@ -405,3 +405,7 @@ The multi-node simulation test `TestAcceptanceSnapshotDriftAndMigration` verifie
 - live migration to another node uses the shared snapshot (old IP), not the new config IP
 - stopping the VM refreshes the snapshot to the configured IP for the next cold boot
 - cold boot advertises the new IP and clears the drift
+
+### 12.8 LinkWatcher Runtime Verification
+
+`pve-routedctl watch-links` was run in an isolated network namespace on PVE 9.3.1. Creating and deleting `tap101i0` produced `resync`, `new` (VMID 101, NIC 0), and `delete` (VMID 101, NIC 0) events through rtnetlink. Reproducible script: `scripts/phase0-linkwatcher-isolated.sh`.

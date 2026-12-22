@@ -27,6 +27,7 @@ On a test node where `frr.service` is inactive, run the isolated Phase 0 check. 
 
 ```bash
 sudo scripts/phase0-frr-isolated.sh
+sudo scripts/phase0-ifupdown2-isolated.sh
 sudo scripts/phase0-vrrp-isolated.sh
 ```
 

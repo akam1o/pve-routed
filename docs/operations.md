@@ -21,6 +21,14 @@ pve-routedctl preflight -config /etc/pve-routed/config.yaml
 pve-routedctl phase0 -config /etc/pve-routed/config.yaml
 ```
 
+## Isolated FRR Check
+
+On a test node where `frr.service` is inactive, run the isolated Phase 0 check. It uses a private mount and network namespace and does not modify the host `/etc/frr`, `/run/frr`, or network:
+
+```bash
+sudo scripts/phase0-frr-isolated.sh
+```
+
 ## Rollout
 
 1. Install the package and configuration.

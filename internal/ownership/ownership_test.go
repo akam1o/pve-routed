@@ -123,6 +123,19 @@ func TestIncompleteInventoryKeepsExisting(t *testing.T) {
 	}
 }
 
+func TestDuplicateIsPerBridge(t *testing.T) {
+	a := obs(101, 0, "10.66.100.11", 100)
+	b := obs(102, 0, "10.66.100.11", 50)
+	b.Bridge = "vmbr_other"
+	r := Evaluate("n1", []Observation{a, b}, nil, true, now)
+	if d := findDecision(r, 101, 0); d.Outcome != OutcomeAdvertise {
+		t.Fatalf("101 outcome = %s", d.Outcome)
+	}
+	if d := findDecision(r, 102, 0); d.Outcome != OutcomeAdvertise {
+		t.Fatalf("102 outcome = %s", d.Outcome)
+	}
+}
+
 func TestIncompleteInventoryHoldsNewAcquisition(t *testing.T) {
 	a := obs(101, 0, "10.66.100.11", 100)
 	r := Evaluate("n1", []Observation{a}, nil, false, now)

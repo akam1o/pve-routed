@@ -1,7 +1,11 @@
 package watchers
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"net"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,6 +80,66 @@ func TestMapQMPEvent(t *testing.T) {
 	if kind != EventNICChange {
 		t.Fatalf("kind=%s", kind)
 	}
+}
+
+func TestWatcherQMPPath(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "qmp.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = conn.Write([]byte(`{"QMP":{"version":{"qemu":{"major":11,"minor":1,"micro":3}}}}` + "\n"))
+		sc := bufio.NewScanner(conn)
+		for sc.Scan() {
+			var req map[string]any
+			if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+				return
+			}
+			id := req["id"]
+			exec, _ := req["execute"].(string)
+			switch exec {
+			case "qmp_capabilities":
+				b, _ := json.Marshal(map[string]any{"return": map[string]any{}, "id": id})
+				_, _ = conn.Write(append(b, '\n'))
+			case "query-status":
+				b, _ := json.Marshal(map[string]any{"return": map[string]any{"status": "running"}, "id": id})
+				_, _ = conn.Write(append(b, '\n'))
+				_, _ = conn.Write([]byte(`{"event":"RESUME","data":{}}` + "\n"))
+			}
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	evCh := make(chan Event, 32)
+	w := New(ctx, Config{Source: "qmp", QMPSocket: sock}, func(e Event) { evCh <- e })
+	w.procStart = func(pid int) (uint64, error) { return uint64(pid), nil }
+	w.pidfdWatch = func(ctx context.Context, pid int, onExit func()) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	w.Ensure(201, 1001)
+	deadline := time.After(2 * time.Second)
+	gotResume := false
+	for !gotResume {
+		select {
+		case ev := <-evCh:
+			if ev.Kind == EventResume && ev.VMID == 201 {
+				gotResume = true
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for QMP RESUME event")
+		}
+	}
+	w.Close()
 }
 
 func waitFor(t *testing.T, cond func() bool) {

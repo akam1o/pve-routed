@@ -14,9 +14,11 @@ import (
 	"github.com/akam1o/pve-routed/internal/controller"
 	"github.com/akam1o/pve-routed/internal/events"
 	"github.com/akam1o/pve-routed/internal/frr"
+	"github.com/akam1o/pve-routed/internal/metrics"
 	"github.com/akam1o/pve-routed/internal/ownership"
 	"github.com/akam1o/pve-routed/internal/preflight"
 	"github.com/akam1o/pve-routed/internal/proxmox"
+	"github.com/akam1o/pve-routed/internal/snapshot"
 	"github.com/akam1o/pve-routed/internal/state"
 	"github.com/akam1o/pve-routed/internal/watchers"
 )
@@ -91,14 +93,25 @@ func main() {
 		previous = loaded
 	}
 
+	snapStore := &snapshot.Store{Dir: cfg.State.SharedDir}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	metricsRegistry := metrics.New()
+	if cfg.Metrics.Listen != "" {
+		go func() {
+			if err := metrics.Serve(ctx, cfg.Metrics.Listen, metricsRegistry); err != nil {
+				log.Warn("metrics server stopped", "error", err)
+			}
+		}()
+	}
 
 	deb := events.NewDebouncer(cfg.Events.Debounce.Std(), 256)
 	qemuWatcher := watchers.New(ctx, watchers.Config{
 		Source:    cfg.Events.QEMUSource,
 		QMPSocket: cfg.Events.QMPSocket,
 	}, func(ev watchers.Event) {
+		metricsRegistry.ObserveEvent("qemu-" + string(ev.Kind))
 		switch ev.Kind {
 		case watchers.EventQMPConnected, watchers.EventQMPDisconnected, watchers.EventDegraded:
 			log.Info("qemu watcher", "vmid", ev.VMID, "kind", string(ev.Kind), "detail", ev.Detail)
@@ -119,6 +132,7 @@ func main() {
 	if !*once && *watchLinks {
 		go func() {
 			err := events.WatchLinks(watchCtx, cfg.Events.TAPPattern, func(ev events.LinkEvent) {
+				metricsRegistry.ObserveEvent("link-" + string(ev.Kind))
 				switch ev.Kind {
 				case events.LinkEventNew, events.LinkEventDelete:
 					immediate := ev.Kind == events.LinkEventDelete
@@ -149,17 +163,39 @@ func main() {
 	var targets map[int]bool
 	full := true
 	for {
+		passStart := time.Now()
 		passCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		res, err := controller.RunPass(passCtx, cfg, client, runner, localNode, previous, controller.PassOptions{
-			Active:  active,
-			Now:     time.Now(),
-			Cache:   cache,
-			Targets: targets,
-			Full:    full,
+			Active:    active,
+			Now:       passStart,
+			Cache:     cache,
+			Targets:   targets,
+			Full:      full,
+			Snapshots: snapStore,
 		})
 		cancel()
 		targets = nil
 		full = false
+		passObs := metrics.PassObservation{Duration: time.Since(passStart), Failed: err != nil}
+		if err == nil {
+			passObs.ExpectedRoutes = len(res.Evaluation.Desired.StaticRoutes)
+			passObs.ActualRoutes = len(res.Current.StaticRoutes)
+			passObs.ExpectedPeers = len(res.Evaluation.Desired.Peers)
+			passObs.ActualPeers = len(res.Current.Peers)
+			for _, dec := range res.Evaluation.Ownership.Decisions {
+				metricsRegistry.ObserveDecision(string(dec.Outcome))
+				if dec.Outcome == ownership.OutcomeDuplicate {
+					passObs.Conflicts++
+				}
+				if dec.Phase == ownership.PhaseUnknown {
+					passObs.Unknown++
+				}
+			}
+			passObs.Applied = res.Applied
+			passObs.Verified = res.Verified
+			passObs.Incomplete = !res.Discovery.Complete
+		}
+		metricsRegistry.ObservePass(passObs)
 		if err != nil {
 			log.Error("reconcile pass failed", "error", err)
 			if *once {
@@ -174,6 +210,12 @@ func main() {
 					"node", localNode, "vmid", dec.VMID, "nic", dec.NIC,
 					"prefix", dec.IP.String(), "phase", string(dec.Phase),
 					"outcome", string(dec.Outcome), "reason", dec.Reason)
+			}
+			for _, drift := range res.Drift {
+				log.Warn("ip drift",
+					"node", localNode, "vmid", drift.VMID, "nic", drift.NIC,
+					"applied_ip", drift.AppliedIP.String(), "config_ip", drift.ConfigIP.String(),
+					"snapshot_digest", drift.SnapshotDigest, "config_digest", drift.ConfigDigest)
 			}
 			if len(res.Plan.Lines) > 0 {
 				log.Info("frr plan", "lines", len(res.Plan.Lines), "applied", res.Applied, "skipped", res.SkippedReason)

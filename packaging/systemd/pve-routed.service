@@ -1,0 +1,16 @@
+[Unit]
+Description=pve-routed VM /32 route advertiser
+Documentation=https://github.com/akam1o/pve-routed
+After=network-online.target pve-cluster.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pve-routed -config /etc/pve-routed/config.yaml
+Restart=on-failure
+RestartSec=2s
+# Runs as root because it needs vtysh, rtnetlink, pidfd, and host state access.
+# Do not use PrivateNetwork/PrivateDevices; pve-routed must observe host TAPs.
+
+[Install]
+WantedBy=multi-user.target

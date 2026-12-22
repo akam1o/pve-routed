@@ -42,7 +42,14 @@ type Config struct {
 	Networks  []NetworkConfig `yaml:"networks"`
 	BGPPeers  []BGPPeerConfig `yaml:"bgp_peers"`
 	Metrics   MetricsConfig   `yaml:"metrics"`
+	State     StateConfig     `yaml:"state"`
 	compiled  compiledConfig
+}
+
+type StateConfig struct {
+	// SharedDir is a directory on storage readable by all nodes, used for
+	// applied-IP snapshots during live migration. Empty disables snapshots.
+	SharedDir string `yaml:"shared_dir"`
 }
 
 type ProxmoxConfig struct {

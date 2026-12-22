@@ -9,14 +9,16 @@ import (
 	"github.com/akam1o/pve-routed/internal/frr"
 	"github.com/akam1o/pve-routed/internal/ownership"
 	"github.com/akam1o/pve-routed/internal/proxmox"
+	"github.com/akam1o/pve-routed/internal/snapshot"
 )
 
 type PassOptions struct {
-	Active  bool
-	Now     time.Time
-	Cache   *InventoryCache
-	Targets map[int]bool
-	Full    bool
+	Active    bool
+	Now       time.Time
+	Cache     *InventoryCache
+	Targets   map[int]bool
+	Full      bool
+	Snapshots *snapshot.Store
 }
 
 type PassResult struct {
@@ -24,7 +26,9 @@ type PassResult struct {
 	Evaluation    ReconcileResult
 	Current       frr.Current
 	Plan          frr.Plan
+	Drift         []Drift
 	Applied       bool
+	Verified      bool
 	SkippedReason string
 }
 
@@ -47,6 +51,15 @@ func RunPass(
 		d = DiscoverCached(ctx, client, cfg, localNode, opts.Cache, opts.Targets, opts.Full, opts.Now)
 	} else {
 		d = Discover(ctx, client, cfg, localNode)
+	}
+	if opts.Snapshots.Enabled() {
+		var drifts []Drift
+		var err error
+		d, drifts, err = ApplySnapshots(cfg, d, opts.Snapshots, opts.Now, opts.Active)
+		if err != nil {
+			return res, fmt.Errorf("apply snapshots: %w", err)
+		}
+		res.Drift = drifts
 	}
 	res.Discovery = d
 	res.Evaluation = Evaluate(cfg, d, previous, opts.Now)
@@ -85,6 +98,17 @@ func RunPass(
 			return res, fmt.Errorf("FRR read-back mismatch; remaining plan: %v", remaining.Lines)
 		}
 		res.Current = after
+		if verifier, ok := runner.(frr.Verifier); ok {
+			if err := frr.VerifyDesired(ctx, verifier, res.Evaluation.Desired); err != nil {
+				return res, fmt.Errorf("post-apply verification: %w", err)
+			}
+			res.Verified = true
+		}
+	}
+	if opts.Active && d.Complete && opts.Snapshots.Enabled() {
+		if err := SaveOwnerSnapshots(opts.Snapshots, res.Evaluation.Ownership.Decisions, opts.Now); err != nil {
+			return res, fmt.Errorf("save snapshots: %w", err)
+		}
 	}
 	return res, nil
 }

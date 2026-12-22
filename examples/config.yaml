@@ -52,3 +52,7 @@ bgp_peers:
     maximum_prefix: 1
 metrics:
   listen: 127.0.0.1:9810
+state:
+  # Shared directory readable by all nodes for applied-IP snapshots.
+  # Leave empty to disable snapshots.
+  # shared_dir: /mnt/shared/pve-routed

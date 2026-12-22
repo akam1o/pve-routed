@@ -18,13 +18,15 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
   - pidfd process-exit monitoring by default
   - optional QMP event path when `events.qmp_socket` is configured (verify on PVE in Phase 0 before enabling)
 - Inventory cache with targeted per-VM refetch on event triggers
-- `pve-routedctl validate|preflight|discover|diff|version`
+- Post-apply FIB (`show ip route ... json`) and BGP (`show bgp ipv4 unicast ... json`) verification
+- Applied-IP snapshots on shared storage with running-IP drift detection
+- Prometheus metrics endpoint (`/metrics`)
+- `pve-routedctl validate|preflight|discover|diff|snapshot|version`
 
 Not yet implemented (next steps):
 
-- FIB and BGP advertisement read-back verification
-- Shared snapshot of applied IPs for running VMs
-- systemd unit, deb package, Ansible integration, and metrics output
+- deb package and Ansible integration
+- real-machine Phase 0 verification of QMP access, Keepalived unicast VRRP, and FRR JSON fixtures
 
 ## Development Safety Constraints
 

@@ -136,6 +136,48 @@ func TestRunPassActiveSkipsIncompleteInventory(t *testing.T) {
 	}
 }
 
+type fakeVerifierRunner struct {
+	fakeRunner
+	routeJSON []byte
+	bgpJSON   []byte
+}
+
+func (f *fakeVerifierRunner) ShowIPRouteJSON(context.Context, netip.Prefix) ([]byte, error) {
+	return f.routeJSON, nil
+}
+func (f *fakeVerifierRunner) ShowBGPIPv4JSON(context.Context, netip.Prefix) ([]byte, error) {
+	return f.bgpJSON, nil
+}
+
+func TestRunPassVerifiesOperationalState(t *testing.T) {
+	srv := passTestServer(t, false)
+	defer srv.Close()
+	cfg, err := config.Load([]byte(controllerConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := passTestClient(t, cfg, srv.URL)
+	runner := &fakeVerifierRunner{
+		routeJSON: []byte(`{"10.66.100.11/32":{"nexthops":[{"interfaceName":"vmbr_bgp","fib":true,"active":true}]}}`),
+		bgpJSON:   []byte(`{"10.66.100.11/32":{"paths":[{"valid":true,"bestpath":true}]}}`),
+	}
+	res, err := RunPass(context.Background(), cfg, client, runner, "n1", nil, PassOptions{Active: true, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Applied || !res.Verified {
+		t.Fatalf("applied=%v verified=%v", res.Applied, res.Verified)
+	}
+
+	runner2 := &fakeVerifierRunner{
+		routeJSON: []byte(`{"10.66.100.11/32":{"nexthops":[{"interfaceName":"vmbr0","fib":true,"active":true}]}}`),
+		bgpJSON:   []byte(`{"10.66.100.11/32":{"paths":[{"valid":true,"bestpath":true}]}}`),
+	}
+	if _, err := RunPass(context.Background(), cfg, client, runner2, "n1", nil, PassOptions{Active: true, Now: time.Now()}); err == nil {
+		t.Fatal("expected operational verification failure")
+	}
+}
+
 func netipMust(s string) netip.Addr {
 	return netip.MustParseAddr(s)
 }

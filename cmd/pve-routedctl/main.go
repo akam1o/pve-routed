@@ -12,6 +12,7 @@ import (
 	"github.com/akam1o/pve-routed/internal/frr"
 	"github.com/akam1o/pve-routed/internal/preflight"
 	"github.com/akam1o/pve-routed/internal/proxmox"
+	"github.com/akam1o/pve-routed/internal/snapshot"
 )
 
 const version = "0.1.0-dev"
@@ -31,6 +32,8 @@ func main() {
 		err = cmdDiscover(os.Args[2:])
 	case "preflight":
 		err = cmdPreflight(os.Args[2:])
+	case "snapshot":
+		err = cmdSnapshot(os.Args[2:])
 	case "version":
 		fmt.Println("pve-routedctl", version)
 	case "help", "-h", "--help":
@@ -47,7 +50,52 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|diff|discover|version> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|diff|discover|snapshot|version> [flags]")
+}
+
+func cmdSnapshot(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: pve-routedctl snapshot <list|clear> [flags]")
+	}
+	action := args[0]
+	fs := flag.NewFlagSet("snapshot "+action, flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	vmid := fs.Int("vmid", 0, "VMID (clear)")
+	nic := fs.Int("nic", 0, "NIC index (clear)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	cfg, err := config.LoadFile(*path)
+	if err != nil {
+		return err
+	}
+	store := &snapshot.Store{Dir: cfg.State.SharedDir}
+	if !store.Enabled() {
+		return fmt.Errorf("state.shared_dir is not configured")
+	}
+	switch action {
+	case "list":
+		recs, err := store.List()
+		if err != nil {
+			return err
+		}
+		for _, r := range recs {
+			fmt.Printf("vmid=%d nic=%d node=%s bridge=%s ip=%s digest=%s updated=%s\n",
+				r.VMID, r.NIC, r.Node, r.Bridge, r.IP, r.Digest, r.UpdatedAt.Format(time.RFC3339))
+		}
+		return nil
+	case "clear":
+		if *vmid <= 0 {
+			return fmt.Errorf("-vmid is required")
+		}
+		if err := store.Delete(*vmid, *nic); err != nil {
+			return err
+		}
+		fmt.Printf("cleared snapshot vmid=%d nic=%d\n", *vmid, *nic)
+		return nil
+	default:
+		return fmt.Errorf("unknown snapshot action %q", action)
+	}
 }
 
 func cmdPreflight(args []string) error {
@@ -126,6 +174,18 @@ func cmdDiff(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	d := controller.Discover(ctx, client, cfg, localNode)
+	snapStore := &snapshot.Store{Dir: cfg.State.SharedDir}
+	if snapStore.Enabled() {
+		var drifts []controller.Drift
+		d, drifts, err = controller.ApplySnapshots(cfg, d, snapStore, time.Now(), false)
+		if err != nil {
+			return err
+		}
+		for _, drift := range drifts {
+			fmt.Fprintf(os.Stderr, "drift: vmid=%d nic=%d applied_ip=%s config_ip=%s\n",
+				drift.VMID, drift.NIC, drift.AppliedIP, drift.ConfigIP)
+		}
+	}
 	res := controller.Evaluate(cfg, d, nil, time.Now())
 	current := frr.EmptyCurrent()
 	if *currentFile != "" {
@@ -169,6 +229,15 @@ func cmdDiscover(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	d := controller.Discover(ctx, client, cfg, localNode)
+	snapStore := &snapshot.Store{Dir: cfg.State.SharedDir}
+	var drifts []controller.Drift
+	if snapStore.Enabled() {
+		var err error
+		d, drifts, err = controller.ApplySnapshots(cfg, d, snapStore, time.Now(), false)
+		if err != nil {
+			return err
+		}
+	}
 	fmt.Printf("node=%s complete=%v vms=%d observations=%d excluded=%d errors=%d\n",
 		localNode, d.Complete, len(d.VMs), len(d.Observations), len(d.Excluded), len(d.Errors))
 	for _, e := range d.Excluded {
@@ -176,6 +245,10 @@ func cmdDiscover(args []string) error {
 	}
 	for _, e := range d.Errors {
 		fmt.Println("  error:", e)
+	}
+	for _, drift := range drifts {
+		fmt.Printf("  drift vmid=%d nic=%d applied_ip=%s config_ip=%s\n",
+			drift.VMID, drift.NIC, drift.AppliedIP, drift.ConfigIP)
 	}
 	res := controller.Evaluate(cfg, d, nil, time.Now())
 	for _, dec := range res.Ownership.Decisions {

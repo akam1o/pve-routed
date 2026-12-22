@@ -395,3 +395,13 @@ An isolated two-FRR test verified the BGP-facing part of the design:
 - An unauthorized prefix (`10.66.101.200/32`) was rejected by the per-neighbor prefix-list and did not appear in BGP or FIB.
 - The authorized VIP (`10.66.101.100/32`) was accepted, appeared in host BGP with AS 65300, and installed in the FIB via `10.66.100.21` and `vmbr_bgp`.
 - Reproducible script: `scripts/phase0-ebgp-isolated.sh`.
+
+### 12.7 Shared Snapshot Acceptance Test
+
+The multi-node simulation test `TestAcceptanceSnapshotDriftAndMigration` verifies:
+
+- initial adoption writes the applied IP/digest to the shared snapshot
+- a running config IP change is reported as drift and the old applied IP remains advertised
+- live migration to another node uses the shared snapshot (old IP), not the new config IP
+- stopping the VM refreshes the snapshot to the configured IP for the next cold boot
+- cold boot advertises the new IP and clears the drift

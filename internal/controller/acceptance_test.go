@@ -16,6 +16,7 @@ import (
 	"github.com/akam1o/pve-routed/internal/config"
 	"github.com/akam1o/pve-routed/internal/ownership"
 	"github.com/akam1o/pve-routed/internal/proxmox"
+	"github.com/akam1o/pve-routed/internal/snapshot"
 )
 
 type simVM struct {
@@ -28,6 +29,7 @@ type simVM struct {
 	Net      string
 	IPConfig string
 	Tags     string
+	Digest   string
 }
 
 type simCluster struct {
@@ -80,9 +82,13 @@ func (c *simCluster) handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/config") {
+			digest := vm.Digest
+			if digest == "" {
+				digest = "digest-" + strconv.Itoa(vm.VMID)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"net0": vm.Net, "ipconfig0": vm.IPConfig, "tags": vm.Tags,
-				"digest": "digest-" + strconv.Itoa(vm.VMID),
+				"digest": digest,
 			})
 			return
 		}
@@ -120,9 +126,13 @@ func newAcceptanceCluster(t *testing.T) (*config.Config, *proxmox.Client, *simCl
 	return cfg, client, cluster
 }
 
-func runNodePass(t *testing.T, cfg *config.Config, client *proxmox.Client, node string, runner *fakeRunner, prev map[ownership.RecordKey]ownership.Record) (PassResult, map[ownership.RecordKey]ownership.Record) {
+func runNodePass(t *testing.T, cfg *config.Config, client *proxmox.Client, node string, runner *fakeRunner, prev map[ownership.RecordKey]ownership.Record, snapshots ...*snapshot.Store) (PassResult, map[ownership.RecordKey]ownership.Record) {
 	t.Helper()
-	res, err := RunPass(context.Background(), cfg, client, runner, node, prev, PassOptions{Active: true, Now: time.Now()})
+	var store *snapshot.Store
+	if len(snapshots) > 0 {
+		store = snapshots[0]
+	}
+	res, err := RunPass(context.Background(), cfg, client, runner, node, prev, PassOptions{Active: true, Now: time.Now(), Snapshots: store})
 	if err != nil {
 		t.Fatalf("node %s pass: %v", node, err)
 	}
@@ -229,6 +239,80 @@ func TestAcceptanceDuplicateFirstWinsAcrossNodes(t *testing.T) {
 	}
 	if !hasLine(r2.running, "ip route 10.66.100.11/32") {
 		t.Fatalf("n2 did not acquire after n1 stopped: %s", r2.running)
+	}
+}
+
+func TestAcceptanceSnapshotDriftAndMigration(t *testing.T) {
+	cfg, client, cluster := newAcceptanceCluster(t)
+	store := &snapshot.Store{Dir: t.TempDir()}
+	vm := &simVM{
+		VMID: 201, Node: "n1", Status: "running", QMP: "running", Uptime: 100,
+		Net: "virtio=BC:24:11:AA:CC:01,bridge=vmbr_bgp", Tags: "bgp-peer",
+		IPConfig: "ip=10.66.100.21/32,gw=10.66.100.1", Digest: "d1",
+	}
+	cluster.set(vm)
+	r1, r2 := &fakeRunner{}, &fakeRunner{}
+	var p1, p2 map[ownership.RecordKey]ownership.Record
+
+	_, p1 = runNodePass(t, cfg, client, "n1", r1, p1, store)
+	if !hasLine(r1.running, "ip route 10.66.100.21/32") {
+		t.Fatalf("initial route missing: %s", r1.running)
+	}
+	rec, ok, err := store.Load(201, 0)
+	if err != nil || !ok || rec.IP.String() != "10.66.100.21" || rec.Digest != "d1" {
+		t.Fatalf("initial snapshot = %+v ok=%v err=%v", rec, ok, err)
+	}
+
+	// Config IP changes while the VM keeps running: old IP must be kept.
+	vm.IPConfig = "ip=10.66.100.22/32,gw=10.66.100.1"
+	vm.Digest = "d2"
+	cluster.set(vm)
+	res, p1 := runNodePass(t, cfg, client, "n1", r1, p1, store)
+	if len(res.Drift) != 1 || res.Drift[0].AppliedIP.String() != "10.66.100.21" || res.Drift[0].ConfigIP.String() != "10.66.100.22" {
+		t.Fatalf("drift = %+v", res.Drift)
+	}
+	if !hasLine(r1.running, "ip route 10.66.100.21/32") || hasLine(r1.running, "ip route 10.66.100.22/32") {
+		t.Fatalf("running drift route mismatch: %s", r1.running)
+	}
+
+	// Live migration to n2 uses the shared snapshot (old IP), not config IP.
+	vm.Node = "n2"
+	cluster.set(vm)
+	_, p1 = runNodePass(t, cfg, client, "n1", r1, p1, store)
+	res, p2 = runNodePass(t, cfg, client, "n2", r2, p2, store)
+	if hasLine(r1.running, "ip route 10.66.100.21/32") {
+		t.Fatalf("n1 still has route after migration: %s", r1.running)
+	}
+	if !hasLine(r2.running, "ip route 10.66.100.21/32") || hasLine(r2.running, "ip route 10.66.100.22/32") {
+		t.Fatalf("n2 migration route mismatch: %s", r2.running)
+	}
+	if len(res.Drift) != 1 {
+		t.Fatalf("migration drift = %+v", res.Drift)
+	}
+
+	// Stopped VM refreshes the snapshot to the configured IP for next cold boot.
+	vm.Status = "stopped"
+	vm.QMP = "stopped"
+	cluster.set(vm)
+	_, p2 = runNodePass(t, cfg, client, "n2", r2, p2, store)
+	if hasLine(r2.running, "ip route 10.66.100.21/32") {
+		t.Fatalf("n2 did not withdraw on stop: %s", r2.running)
+	}
+	rec, ok, err = store.Load(201, 0)
+	if err != nil || !ok || rec.IP.String() != "10.66.100.22" || rec.Digest != "d2" {
+		t.Fatalf("stopped snapshot = %+v ok=%v err=%v", rec, ok, err)
+	}
+
+	// Cold boot applies the new configured IP.
+	vm.Status = "running"
+	vm.QMP = "running"
+	cluster.set(vm)
+	res, p2 = runNodePass(t, cfg, client, "n2", r2, p2, store)
+	if len(res.Drift) != 0 {
+		t.Fatalf("unexpected drift after cold boot: %+v", res.Drift)
+	}
+	if !hasLine(r2.running, "ip route 10.66.100.22/32") || hasLine(r2.running, "ip route 10.66.100.21/32") {
+		t.Fatalf("cold boot route mismatch: %s", r2.running)
 	}
 }
 

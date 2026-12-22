@@ -14,23 +14,25 @@ import (
 type Metrics struct {
 	mu sync.Mutex
 
-	lastSuccess     float64
-	passesTotal     uint64
-	passFailures    uint64
-	lastDuration    float64
-	expectedRoutes  int
-	actualRoutes    int
-	expectedPeers   int
-	actualPeers     int
-	conflicts       int
-	unknown         int
-	drift           int
-	queueDepth      int
-	appliedTotal    uint64
-	verifiedTotal   uint64
-	incompleteTotal uint64
-	eventCounts     map[string]uint64
-	decisionCounts  map[string]uint64
+	lastSuccess      float64
+	passesTotal      uint64
+	passFailures     uint64
+	lastDuration     float64
+	expectedRoutes   int
+	actualRoutes     int
+	expectedPeers    int
+	actualPeers      int
+	conflicts        int
+	unknown          int
+	drift            int
+	queueDepth       int
+	peersEstablished int
+	peersTotal       int
+	appliedTotal     uint64
+	verifiedTotal    uint64
+	incompleteTotal  uint64
+	eventCounts      map[string]uint64
+	decisionCounts   map[string]uint64
 }
 
 func New() *Metrics {
@@ -53,19 +55,21 @@ func (m *Metrics) ObserveDecision(outcome string) {
 }
 
 type PassObservation struct {
-	Duration       time.Duration
-	Failed         bool
-	ExpectedRoutes int
-	ActualRoutes   int
-	ExpectedPeers  int
-	ActualPeers    int
-	Conflicts      int
-	Unknown        int
-	Drift          int
-	QueueDepth     int
-	Applied        bool
-	Verified       bool
-	Incomplete     bool
+	Duration         time.Duration
+	Failed           bool
+	ExpectedRoutes   int
+	ActualRoutes     int
+	ExpectedPeers    int
+	ActualPeers      int
+	Conflicts        int
+	Unknown          int
+	Drift            int
+	QueueDepth       int
+	PeersEstablished int
+	PeersTotal       int
+	Applied          bool
+	Verified         bool
+	Incomplete       bool
 }
 
 func (m *Metrics) ObservePass(o PassObservation) {
@@ -86,6 +90,8 @@ func (m *Metrics) ObservePass(o PassObservation) {
 	m.unknown = o.Unknown
 	m.drift = o.Drift
 	m.queueDepth = o.QueueDepth
+	m.peersEstablished = o.PeersEstablished
+	m.peersTotal = o.PeersTotal
 	if o.Applied {
 		m.appliedTotal++
 	}
@@ -115,6 +121,8 @@ func (m *Metrics) Handler() http.Handler {
 		writeMetric(&b, "pve_routed_actual_routes", "gauge", "Managed /32 static routes present in FRR.", fmt.Sprintf("%d", m.actualRoutes))
 		writeMetric(&b, "pve_routed_expected_peers", "gauge", "Desired managed BGP peers.", fmt.Sprintf("%d", m.expectedPeers))
 		writeMetric(&b, "pve_routed_actual_peers", "gauge", "Managed BGP peers present in FRR.", fmt.Sprintf("%d", m.actualPeers))
+		writeMetric(&b, "pve_routed_peers_established", "gauge", "BGP peers in Established state.", fmt.Sprintf("%d", m.peersEstablished))
+		writeMetric(&b, "pve_routed_peers_total", "gauge", "BGP peers reported by FRR summary.", fmt.Sprintf("%d", m.peersTotal))
 		writeMetric(&b, "pve_routed_conflicts", "gauge", "Duplicate fixed-IP conflicts in the last pass.", fmt.Sprintf("%d", m.conflicts))
 		writeMetric(&b, "pve_routed_unknown", "gauge", "VMs in Unknown phase in the last pass.", fmt.Sprintf("%d", m.unknown))
 		writeMetric(&b, "pve_routed_drift", "gauge", "Running-IP drift entries in the last pass.", fmt.Sprintf("%d", m.drift))

@@ -315,6 +315,8 @@ func main() {
 				}
 			}
 			passObs.Drift = len(res.Drift)
+			passObs.PeersEstablished = res.PeersEstablished
+			passObs.PeersTotal = res.PeersTotal
 			passObs.Applied = res.Applied
 			passObs.Verified = res.Verified
 			passObs.Incomplete = !res.Discovery.Complete

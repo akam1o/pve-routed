@@ -22,14 +22,16 @@ type PassOptions struct {
 }
 
 type PassResult struct {
-	Discovery     Discovery
-	Evaluation    ReconcileResult
-	Current       frr.Current
-	Plan          frr.Plan
-	Drift         []Drift
-	Applied       bool
-	Verified      bool
-	SkippedReason string
+	Discovery        Discovery
+	Evaluation       ReconcileResult
+	Current          frr.Current
+	Plan             frr.Plan
+	Drift            []Drift
+	Applied          bool
+	Verified         bool
+	PeersEstablished int
+	PeersTotal       int
+	SkippedReason    string
 }
 
 // RunPass executes one discovery, ownership, FRR diff, and optional apply pass.
@@ -103,6 +105,14 @@ func RunPass(
 				return res, fmt.Errorf("post-apply verification: %w", err)
 			}
 			res.Verified = true
+		}
+	}
+	if inspector, ok := runner.(frr.PeerInspector); ok {
+		if raw, err := inspector.BGPNeighborSummaryJSON(ctx); err == nil {
+			if est, total, err := frr.CountEstablishedPeers(raw); err == nil {
+				res.PeersEstablished = est
+				res.PeersTotal = total
+			}
 		}
 	}
 	if opts.Active && d.Complete && opts.Snapshots.Enabled() {

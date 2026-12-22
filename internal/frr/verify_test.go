@@ -77,6 +77,21 @@ func TestVerifyAbsent(t *testing.T) {
 	}
 }
 
+func TestCountEstablishedPeers(t *testing.T) {
+	raw := []byte(`{"ipv4Unicast":{"peers":{
+		"10.66.100.21":{"state":"Established"},
+		"10.66.100.22":{"state":"Active"}
+	}}}`)
+	est, total, err := CountEstablishedPeers(raw)
+	if err != nil || est != 1 || total != 2 {
+		t.Fatalf("est=%d total=%d err=%v", est, total, err)
+	}
+	est, total, err = CountEstablishedPeers([]byte(`{}`))
+	if err != nil || est != 0 || total != 0 {
+		t.Fatalf("empty est=%d total=%d err=%v", est, total, err)
+	}
+}
+
 func TestVerifyDesiredMissingBGP(t *testing.T) {
 	d := NewDesired()
 	p := netip.MustParsePrefix("10.66.100.21/32")

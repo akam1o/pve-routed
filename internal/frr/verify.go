@@ -23,6 +23,52 @@ func (v *VtyshRunner) ShowBGPIPv4JSON(ctx context.Context, prefix netip.Prefix) 
 	return v.exec(ctx, "-c", "show bgp ipv4 unicast "+prefix.String()+" json")
 }
 
+// PeerInspector is an optional Runner capability for querying BGP neighbor
+// session state.
+type PeerInspector interface {
+	BGPNeighborSummaryJSON(ctx context.Context) ([]byte, error)
+}
+
+func (v *VtyshRunner) BGPNeighborSummaryJSON(ctx context.Context) ([]byte, error) {
+	return v.exec(ctx, "-c", "show bgp ipv4 unicast summary json")
+}
+
+// CountEstablishedPeers counts neighbors in Established state from the
+// summary JSON response.
+func CountEstablishedPeers(raw []byte) (established, total int, err error) {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return 0, 0, fmt.Errorf("decode peer summary JSON: %w", err)
+	}
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if peers, ok := x["peers"].(map[string]any); ok {
+				for _, p := range peers {
+					m, ok := p.(map[string]any)
+					if !ok {
+						continue
+					}
+					total++
+					if state, _ := m["state"].(string); state == "Established" {
+						established++
+					}
+				}
+			}
+			for _, child := range x {
+				walk(child)
+			}
+		case []any:
+			for _, child := range x {
+				walk(child)
+			}
+		}
+	}
+	walk(doc)
+	return established, total, nil
+}
+
 // VerifyDesired checks that every desired static route points at the expected
 // bridge in the FIB and that every desired /32 is present as a BGP path.
 func VerifyDesired(ctx context.Context, v Verifier, desired Desired) error {

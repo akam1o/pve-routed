@@ -15,7 +15,7 @@ func TestHandler(t *testing.T) {
 	m.ObservePass(PassObservation{
 		Duration: 250 * time.Millisecond, ExpectedRoutes: 3, ActualRoutes: 3,
 		ExpectedPeers: 1, ActualPeers: 1, Conflicts: 1, Unknown: 0,
-		Drift: 1, QueueDepth: 2,
+		Drift: 1, QueueDepth: 2, PeersEstablished: 1, PeersTotal: 2,
 		Applied: true, Verified: true,
 	})
 	req := httptest.NewRequest("GET", "/metrics", nil)
@@ -28,6 +28,8 @@ func TestHandler(t *testing.T) {
 		"pve_routed_conflicts 1",
 		"pve_routed_drift 1",
 		"pve_routed_queue_depth 2",
+		"pve_routed_peers_established 1",
+		"pve_routed_peers_total 2",
 		"pve_routed_applied_total 1",
 		"pve_routed_verified_total 1",
 		`pve_routed_events_total{kind="link-new"} 1`,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -98,6 +99,9 @@ func main() {
 	sourceApplier := &sourceguard.NftApplier{Path: cfg.SourceGuard.Nft, Timeout: cfg.SourceGuard.Timeout.Std()}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	reloadCh := make(chan os.Signal, 1)
+	signal.Notify(reloadCh, syscall.SIGHUP)
+	defer signal.Stop(reloadCh)
 
 	metricsRegistry := metrics.New()
 	if cfg.Metrics.Listen != "" {
@@ -172,7 +176,7 @@ func main() {
 	}
 	retryDelay := retryMin
 	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	defer func() { ticker.Stop() }()
 
 	cache := controller.NewInventoryCache()
 	transitions := controller.NewTransitionTracker(
@@ -207,6 +211,69 @@ func main() {
 			transitionTimer.Stop()
 		}
 	}()
+
+	reloadConfig := func() error {
+		newCfg, err := config.LoadFile(*configPath)
+		if err != nil {
+			return err
+		}
+		if newCfg.Mode != cfg.Mode {
+			return fmt.Errorf("mode changes require restart")
+		}
+		if newCfg.Proxmox.Node != cfg.Proxmox.Node {
+			return fmt.Errorf("proxmox.node changes require restart")
+		}
+		if newCfg.Events != cfg.Events {
+			return fmt.Errorf("events changes require restart")
+		}
+		if newCfg.Metrics != cfg.Metrics {
+			return fmt.Errorf("metrics changes require restart")
+		}
+		newClient, err := proxmox.NewClient(newCfg.Proxmox.Endpoint, newCfg.Proxmox.TokenFile, newCfg.Proxmox.CAFile)
+		if err != nil {
+			return err
+		}
+		cfg = newCfg
+		client = newClient
+		active = cfg.Mode == "active"
+		if active || *readFRR {
+			runner = &frr.VtyshRunner{Path: cfg.FRR.Vtysh, Timeout: cfg.FRR.Timeout.Std()}
+		} else {
+			runner = nil
+		}
+		snapStore = &snapshot.Store{Dir: cfg.State.SharedDir}
+		sourceApplier = &sourceguard.NftApplier{Path: cfg.SourceGuard.Nft, Timeout: cfg.SourceGuard.Timeout.Std()}
+
+		newInterval := cfg.Reconcile.InventoryInterval.Std()
+		if newInterval <= 0 {
+			newInterval = 10 * time.Second
+		}
+		if newInterval != interval {
+			interval = newInterval
+			ticker.Stop()
+			ticker = time.NewTicker(interval)
+		}
+		fullInterval = cfg.Reconcile.FullInterval.Std()
+		if fullInterval <= 0 {
+			fullInterval = 30 * time.Second
+		}
+		retryMin = cfg.Reconcile.RetryMin.Std()
+		if retryMin <= 0 {
+			retryMin = time.Second
+		}
+		retryMax = cfg.Reconcile.RetryMax.Std()
+		if retryMax < retryMin {
+			retryMax = 30 * time.Second
+		}
+		retryDelay = retryMin
+		transitions = controller.NewTransitionTracker(
+			cfg.Reconcile.TransitionInterval.Std(),
+			cfg.Reconcile.TransitionBurst.Std(),
+			cfg.Reconcile.TransitionBackoffMax.Std(),
+		)
+		resetTransitionTimer()
+		return nil
+	}
 	var targets map[int]bool
 	full := true
 	var lastFull time.Time
@@ -348,6 +415,15 @@ func main() {
 			case <-ticker.C:
 				break waitLoop
 			case <-retryC:
+				break waitLoop
+			case <-reloadCh:
+				if err := reloadConfig(); err != nil {
+					log.Error("config reload failed; keeping previous config", "error", err)
+					continue
+				}
+				log.Info("config reloaded")
+				full = true
+				targets = nil
 				break waitLoop
 			case <-transitionC:
 				targets = transitions.Targets()

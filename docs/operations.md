@@ -44,6 +44,16 @@ The VRRP script downloads keepalived/libnl to a temporary directory, creates a t
 5. Review `pve-routedctl vm list`, `route list`, `peer list`, `diff`, and `explain -vmid <id>`.
 6. Switch to `mode: active` and start the systemd service.
 
+## Config Reload
+
+Send `SIGHUP` to reload `/etc/pve-routed/config.yaml` without restarting the service:
+
+```bash
+systemctl kill -s HUP pve-routed
+```
+
+Invalid configuration is rejected and the previous good configuration is kept. Changes to `mode`, `proxmox.node`, `events`, or `metrics` require a service restart; changes to networks, BGP peers, FRR settings, snapshots, source guard, and reconcile intervals are applied on reload.
+
 ## Failure Handling
 
 | Failure | Expected behavior |

@@ -368,3 +368,11 @@ The base and dynamic FRR configuration was applied in an isolated mount and netw
 - ifupdown2 3.3.0 was verified in an isolated namespace: applying that ENI file creates `default via 10.66.100.1 dev eth0 proto kernel onlink` and successfully pings the gateway. Reproducible script: `scripts/phase0-ifupdown2-isolated.sh`.
 - Keepalived 2.3.3 unicast VRRP was verified in an isolated four-namespace L3 topology: two VMs with `/32` addresses, common gateway `10.66.100.1/32`, and separate host namespaces. VRRP protocol 112 worked over L3; VIP `10.66.101.100/32` was initially held by the MASTER and moved to the BACKUP after stopping the MASTER. The reproducible script is `scripts/phase0-vrrp-isolated.sh`.
 - The VRRP test also confirmed that keepalived uses `/run/vrrp.pid`; separate instances on the same host require separate mount/runtime directories. In production each VM has its own guest root, so this only affects test isolation.
+
+### 12.4 End-to-End Isolated Verification
+
+The real `pve-routed` binary was run in active mode against real FRR 10.6.1 and a fake PVE API inside a private mount and network namespace on a PVE 9.3.1 node:
+
+- Running VM 201 with `bgp-peer` produced an 18-line FRR plan, applied it, verified the FIB (`interfaceName: vmbr_bgp`) and BGP path (`valid: true`), and persisted state with outcome `advertise`.
+- Changing the VM to stopped produced an 11-line withdrawal plan; running-config lost the neighbor/network/route, FIB and BGP JSON became `{}`, and state recorded `withdraw`.
+- No host `/etc/frr`, `/run/frr`, network interface, or FRR service was modified. Reproducible script: `scripts/phase0-end-to-end-isolated.sh`.

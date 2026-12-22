@@ -28,7 +28,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 
 Remaining before production rollout:
 
-- multi-node acceptance tests for live migration, HA restart, and FRR reload recovery
+- final acceptance tests on real Proxmox VMs for live migration and HA restart
 
 ## Development Safety Constraints
 

@@ -123,6 +123,14 @@ func TestIncompleteInventoryKeepsExisting(t *testing.T) {
 	}
 }
 
+func TestIncompleteInventoryHoldsNewAcquisition(t *testing.T) {
+	a := obs(101, 0, "10.66.100.11", 100)
+	r := Evaluate("n1", []Observation{a}, nil, false, now)
+	if d := findDecision(r, 101, 0); d.Outcome != OutcomeHold {
+		t.Fatalf("incomplete new acquisition outcome = %s", d.Outcome)
+	}
+}
+
 func TestMovedToAnotherNodeWithdraws(t *testing.T) {
 	a := obs(101, 0, "10.66.100.11", 100)
 	r := Evaluate("n1", []Observation{a}, nil, true, now)

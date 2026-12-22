@@ -11,19 +11,31 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 - Generation and diff planning of desired FRR dynamic configuration (`static route`, `network`, prefix-list, route-map, neighbor)
 - VM source IPv4 allow ranges (`source_accept_ranges`) and nftables rule rendering
 - Atomic persistence of local ownership records
-- `pve-routedctl validate|discover|diff|version`
+- `vtysh` apply runner without a shell, and active-mode reconcile with FRR running-config diff
+- Host preflight checks for PVE SDN coexistence (`/etc/network/interfaces`, `/etc/frr/frr.conf.local`)
+- `pve-routedctl validate|preflight|discover|diff|version`
 
 Not yet implemented (next steps):
 
-- Event monitoring and queues for rtnetlink, QMP, and pidfd
-- Applying changes via `vtysh` and read-back verification of FIB and advertisements
+- Event monitoring and queues for rtnetlink, QMP, and pidfd (active mode currently uses periodic discovery)
+- Read-back verification of FIB and advertisements after apply
 - Shared snapshot of applied IPs for running VMs
-- Writes in active mode (currently only `mode: dry-run` can start)
 - systemd unit, deb package, Ansible integration, and metrics output
 
 ## Development Safety Constraints
 
 The development environment consists of live nodes 172.20.4.178–185. Do not perform operations that reboot nodes, disconnect the network, or affect running VMs. At this stage, only read-only checks and dry-run are performed.
+
+## PVE SDN Compatibility
+
+PVE SDN apply rewrites `/etc/network/interfaces.d/sdn` and then runs `ifreload -a`. To keep `vmbr_bgp` intact:
+
+- Define `vmbr_bgp` persistently in `/etc/network/interfaces` or another file under `/etc/network/interfaces.d/` (for example `/etc/network/interfaces.d/pve-routed`), never in `/etc/network/interfaces.d/sdn`.
+- Ensure `/etc/network/interfaces` sources that file (`source /etc/network/interfaces.d/*`).
+- Do not create the bridge only at runtime with `ip link`.
+- When PVE SDN FRR features are used, keep the Ansible-managed base FRR config in `/etc/frr/frr.conf.local`; PVE SDN merges it into `/etc/frr/frr.conf` and reloads FRR. pve-routed re-applies its dynamic config on the next reconcile after the reload.
+
+Run `pve-routedctl preflight` on the host to check these conditions.
 
 ## Build and Test
 

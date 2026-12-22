@@ -300,6 +300,8 @@ func Evaluate(localNode string, observations []Observation, previous map[RecordK
 			if w.VMID == o.VMID && w.NIC == o.NIC {
 				if wasOwner {
 					makeDecision(o, OutcomeKeep, "active owner", nil)
+				} else if !complete {
+					makeDecision(o, OutcomeHold, "inventory incomplete; new acquisition held", nil)
 				} else {
 					makeDecision(o, OutcomeAdvertise, "active owner", nil)
 				}

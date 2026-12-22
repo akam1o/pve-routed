@@ -10,6 +10,7 @@ import (
 	"github.com/akam1o/pve-routed/internal/config"
 	"github.com/akam1o/pve-routed/internal/controller"
 	"github.com/akam1o/pve-routed/internal/frr"
+	"github.com/akam1o/pve-routed/internal/preflight"
 	"github.com/akam1o/pve-routed/internal/proxmox"
 )
 
@@ -28,6 +29,8 @@ func main() {
 		err = cmdDiff(os.Args[2:])
 	case "discover":
 		err = cmdDiscover(os.Args[2:])
+	case "preflight":
+		err = cmdPreflight(os.Args[2:])
 	case "version":
 		fmt.Println("pve-routedctl", version)
 	case "help", "-h", "--help":
@@ -44,7 +47,42 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|diff|discover|version> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|diff|discover|version> [flags]")
+}
+
+func cmdPreflight(args []string) error {
+	fs := flag.NewFlagSet("preflight", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	interfaces := fs.String("interfaces", "/etc/network/interfaces", "main interfaces file")
+	interfacesDir := fs.String("interfaces-dir", "/etc/network/interfaces.d", "interfaces.d directory")
+	frrConf := fs.String("frr-conf", "/etc/frr/frr.conf", "FRR config file")
+	frrLocal := fs.String("frr-local", "/etc/frr/frr.conf.local", "FRR local config file")
+	sdnFRR := fs.Bool("sdn-frr", false, "treat PVE SDN FRR as active even without frr.conf.local")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.LoadFile(*path)
+	if err != nil {
+		return err
+	}
+	bridges := make([]string, 0, len(cfg.Networks))
+	for _, n := range cfg.Networks {
+		bridges = append(bridges, n.Bridge)
+	}
+	report, err := preflight.AnalyzeHost(preflight.HostOptions{
+		Bridges: bridges, InterfacesFile: *interfaces, InterfacesDir: *interfacesDir,
+		FRRConf: *frrConf, FRRLocalConf: *frrLocal, SDNFRR: *sdnFRR,
+	})
+	if err != nil {
+		return err
+	}
+	for _, c := range report.Checks {
+		fmt.Printf("[%s] %s: %s\n", c.Severity, c.Name, c.Message)
+	}
+	if !report.OK() {
+		return fmt.Errorf("preflight failed")
+	}
+	return nil
 }
 
 func cmdValidate(args []string) error {

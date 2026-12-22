@@ -338,3 +338,12 @@ This document serves as both implementation instructions and a verification plan
 - Duplicate fixed IPs on the same bridge are detected by pve-routed and resolved first-wins. An existing owner is not replaced by a new VM. Among new conflicts, prefer the VM with the earlier start (larger uptime), then lower VMID/NIC. After the owner stops or releases, the waiting VM acquires on the next sync. A VM held as duplicate is shown as `duplicate` with the reason and owner in `explain`.
 - Configure allowed IPv4 source ranges from VMs per network with `source_accept_ranges`. If omitted, use the union of `fixed_pool` and `bgp.vip_pool`. Configured ranges must include `fixed_pool` and all `bgp_peers.allowed_prefixes`. The host generates a policy that drops VM TAP IPv4 packets whose source is outside the ranges.
 - The development environment uses live nodes 172.20.4.178–185. Do not perform operations that reboot nodes, disconnect the network, or affect running VMs. The initial implementation is limited to read-only API access and dry-run.
+
+## 12. PVE SDN Compatibility
+
+PVE SDN apply has two effects that matter to pve-routed:
+
+1. It regenerates only `/etc/network/interfaces.d/sdn` and then runs `ifreload -a` (`PVE::API2::Network::SDN` and `PVE::API2::Network`). A bridge defined persistently in `/etc/network/interfaces` or another sourced file under `/etc/network/interfaces.d/` is not deleted by SDN apply. A bridge defined only in `/etc/network/interfaces.d/sdn`, or created only at runtime with `ip link`, can be lost. Define `vmbr_bgp` in a separate file such as `/etc/network/interfaces.d/pve-routed`, and keep `source /etc/network/interfaces.d/*` in `/etc/network/interfaces`.
+2. If PVE SDN manages FRR (controllers, fabrics, route-maps, prefix-lists, zone routes, or `/etc/frr/frr.conf.local`), SDN apply regenerates `/etc/frr/frr.conf` and reloads or restarts FRR. The Ansible-managed base configuration must therefore live in `/etc/frr/frr.conf.local` so SDN merges it. pve-routed's dynamic configuration is lost on FRR reload; the daemon detects the difference on the next reconcile and re-applies it. Avoid writing `/etc/frr/frr.conf` directly while SDN FRR is active.
+
+`pve-routedctl preflight` checks that each configured bridge is persistently defined outside the SDN-managed file, has no physical ports, and that the FRR base configuration is SDN-safe. Active mode refuses to start when preflight reports an error.

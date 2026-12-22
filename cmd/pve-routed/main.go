@@ -108,7 +108,7 @@ func main() {
 		}()
 	}
 
-	deb := events.NewDebouncer(cfg.Events.Debounce.Std(), 256)
+	deb := events.NewDebouncer(cfg.Events.Debounce.Std(), cfg.Events.QueueCapacity)
 	qemuWatcher := watchers.New(ctx, watchers.Config{
 		Source:    cfg.Events.QEMUSource,
 		QMPSocket: cfg.Events.QMPSocket,
@@ -158,6 +158,19 @@ func main() {
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
+	fullInterval := cfg.Reconcile.FullInterval.Std()
+	if fullInterval <= 0 {
+		fullInterval = 30 * time.Second
+	}
+	retryMin := cfg.Reconcile.RetryMin.Std()
+	if retryMin <= 0 {
+		retryMin = time.Second
+	}
+	retryMax := cfg.Reconcile.RetryMax.Std()
+	if retryMax < retryMin {
+		retryMax = 30 * time.Second
+	}
+	retryDelay := retryMin
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -196,7 +209,13 @@ func main() {
 	}()
 	var targets map[int]bool
 	full := true
+	var lastFull time.Time
 	for {
+		if !full && !lastFull.IsZero() && time.Since(lastFull) >= fullInterval {
+			full = true
+			targets = nil
+		}
+		didFull := full
 		passStart := time.Now()
 		passCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		res, err := controller.RunPass(passCtx, cfg, client, runner, localNode, previous, controller.PassOptions{
@@ -208,6 +227,9 @@ func main() {
 			Snapshots: snapStore,
 		})
 		cancel()
+		if didFull {
+			lastFull = passStart
+		}
 		targets = nil
 		full = false
 		passObs := metrics.PassObservation{Duration: time.Since(passStart), Failed: err != nil}
@@ -305,6 +327,17 @@ func main() {
 			return
 		}
 
+		var retryC <-chan time.Time
+		if err != nil {
+			retryC = time.After(retryDelay)
+			retryDelay *= 2
+			if retryDelay > retryMax {
+				retryDelay = retryMax
+			}
+		} else {
+			retryDelay = retryMin
+		}
+
 		// Wait for the next periodic audit or an event-driven trigger. Drain
 		// any queued triggers before starting the next pass.
 	waitLoop:
@@ -313,6 +346,8 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				break waitLoop
+			case <-retryC:
 				break waitLoop
 			case <-transitionC:
 				targets = transitions.Targets()

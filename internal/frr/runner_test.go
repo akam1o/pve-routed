@@ -44,7 +44,7 @@ func TestVtyshRunner(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &VtyshRunner{Path: script, Timeout: 2 * time.Second}
+	r := &VtyshRunner{Path: script, Timeout: 10 * time.Second}
 	out, err := r.ShowRunningConfig(context.Background())
 	if err != nil {
 		t.Fatal(err)

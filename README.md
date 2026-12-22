@@ -72,3 +72,7 @@ networks:
       remote_as: 65300
       vip_pool: 10.66.101.0/24
 ```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

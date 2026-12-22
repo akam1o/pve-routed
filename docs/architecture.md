@@ -26,7 +26,7 @@ The implementation targets **Proxmox VE 9.x / Debian 13 (`trixie`)** and Linux `
 
 | Object | Managed by | Example |
 |---|---|---|
-| `inband0` / `inband1` | Existing host configuration | BGP unnumbered with Leaf, ECMP IPv4 default |
+| Existing Leaf-facing host interfaces | Existing host configuration | BGP unnumbered with Leaf, ECMP IPv4 default |
 | Host representative IP | Ansible | `10.66.12.38/32` |
 | VM Gateway | Ansible | `10.66.100.1/32`, `02:00:00:00:00:01` on each host's isolated `vmbr_bgp` |
 | VM fixed IP | Proxmox `ipconfigN` | Allowed `/32` in `10.66.100.0/24` |

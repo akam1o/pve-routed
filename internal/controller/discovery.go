@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,19 @@ type Discovery struct {
 	Errors       []string
 }
 
+// InventoryCache caches per-VM config/status responses so event-driven passes
+// only refetch the target VM. A full cluster resource list is still fetched on
+// every pass.
+type InventoryCache struct {
+	mu        sync.Mutex
+	vms       map[int]model.VM
+	fetchedAt map[int]time.Time
+}
+
+func NewInventoryCache() *InventoryCache {
+	return &InventoryCache{vms: map[int]model.VM{}, fetchedAt: map[int]time.Time{}}
+}
+
 // ResolveLocalNode resolves proxmox.node=auto to the local hostname.
 func ResolveLocalNode(cfg *config.Config) (string, error) {
 	if cfg.Proxmox.Node != "" && cfg.Proxmox.Node != "auto" {
@@ -49,10 +63,39 @@ func ResolveLocalNode(cfg *config.Config) (string, error) {
 	return h, nil
 }
 
-// Discover reads the cluster inventory and builds ownership observations.
-// A single failed API call marks the pass incomplete; callers must not treat
-// missing observations as stopped VMs in that case.
+// Discover reads the full cluster inventory.
 func Discover(ctx context.Context, client *proxmox.Client, cfg *config.Config, localNode string) Discovery {
+	return discover(ctx, client, cfg, localNode, nil, nil, true, time.Now())
+}
+
+// DiscoverCached reads the cluster inventory, refetching only target VMs when
+// the cache is otherwise valid. A nil cache or full=true fetches everything.
+func DiscoverCached(
+	ctx context.Context,
+	client *proxmox.Client,
+	cfg *config.Config,
+	localNode string,
+	cache *InventoryCache,
+	targets map[int]bool,
+	full bool,
+	now time.Time,
+) Discovery {
+	return discover(ctx, client, cfg, localNode, cache, targets, full, now)
+}
+
+func discover(
+	ctx context.Context,
+	client *proxmox.Client,
+	cfg *config.Config,
+	localNode string,
+	cache *InventoryCache,
+	targets map[int]bool,
+	full bool,
+	now time.Time,
+) Discovery {
+	if now.IsZero() {
+		now = time.Now()
+	}
 	d := Discovery{LocalNode: localNode, Complete: true}
 	resources, err := client.ClusterResources(ctx)
 	if err != nil {
@@ -61,6 +104,7 @@ func Discover(ctx context.Context, client *proxmox.Client, cfg *config.Config, l
 		return d
 	}
 	vms := make([]proxmox.ClusterResource, 0, len(resources))
+	resourceByVMID := map[int]proxmox.ClusterResource{}
 	for _, r := range resources {
 		if r.Type != "qemu" && !strings.HasPrefix(r.ID, "qemu/") {
 			continue
@@ -71,27 +115,65 @@ func Discover(ctx context.Context, client *proxmox.Client, cfg *config.Config, l
 			continue
 		}
 		vms = append(vms, r)
+		resourceByVMID[r.VMID] = r
+	}
+	sort.Slice(vms, func(i, j int) bool { return vms[i].VMID < vms[j].VMID })
+
+	ttl := cfg.Reconcile.ConfigCacheTTL.Std()
+	if ttl <= 0 {
+		ttl = 10 * time.Second
+	}
+
+	var cachedVMs map[int]model.VM
+	var cachedAt map[int]time.Time
+	if cache != nil && !full {
+		cache.mu.Lock()
+		cachedVMs = make(map[int]model.VM, len(cache.vms))
+		for k, v := range cache.vms {
+			cachedVMs[k] = v
+		}
+		cachedAt = make(map[int]time.Time, len(cache.fetchedAt))
+		for k, v := range cache.fetchedAt {
+			cachedAt[k] = v
+		}
+		cache.mu.Unlock()
+	}
+
+	toFetch := make([]proxmox.ClusterResource, 0, len(vms))
+	resultVMs := make(map[int]model.VM, len(vms))
+	for _, r := range vms {
+		if cache == nil || full || targets[r.VMID] {
+			toFetch = append(toFetch, r)
+			continue
+		}
+		vm, ok := cachedVMs[r.VMID]
+		at := cachedAt[r.VMID]
+		if !ok || now.Sub(at) > ttl || vm.Node != r.Node || (r.Status != "" && vm.Status != r.Status) {
+			toFetch = append(toFetch, r)
+			continue
+		}
+		resultVMs[r.VMID] = vm
 	}
 
 	type result struct {
 		vm  model.VM
 		err error
 	}
-	results := make([]result, len(vms))
+	results := make([]result, len(toFetch))
 	limit := cfg.Events.APIConcurrency
 	if limit <= 0 {
 		limit = 8
 	}
 	sem := make(chan struct{}, limit)
 	var wg sync.WaitGroup
-	for i := range vms {
+	for i := range toFetch {
 		i := i
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			r := vms[i]
+			r := toFetch[i]
 			rawCfg, err := client.VMConfig(ctx, r.Node, r.VMID)
 			if err != nil {
 				results[i] = result{err: fmt.Errorf("vmid %d config: %w", r.VMID, err)}
@@ -112,13 +194,48 @@ func Discover(ctx context.Context, client *proxmox.Client, cfg *config.Config, l
 	}
 	wg.Wait()
 
-	for _, r := range results {
+	fetchedOK := map[int]model.VM{}
+	failed := map[int]bool{}
+	for i, r := range results {
 		if r.err != nil {
 			d.Complete = false
 			d.Errors = append(d.Errors, r.err.Error())
+			failed[toFetch[i].VMID] = true
 			continue
 		}
-		vm := r.vm
+		resultVMs[r.vm.VMID] = r.vm
+		fetchedOK[r.vm.VMID] = r.vm
+	}
+
+	// Update the cache: add successful fetches, remove VMs that vanished or
+	// failed so the next pass retries them.
+	if cache != nil {
+		cache.mu.Lock()
+		for vmid, vm := range fetchedOK {
+			cache.vms[vmid] = vm
+			cache.fetchedAt[vmid] = now
+		}
+		for vmid := range failed {
+			delete(cache.vms, vmid)
+			delete(cache.fetchedAt, vmid)
+		}
+		for vmid := range cache.vms {
+			if _, ok := resourceByVMID[vmid]; !ok {
+				delete(cache.vms, vmid)
+				delete(cache.fetchedAt, vmid)
+			}
+		}
+		cache.mu.Unlock()
+	}
+
+	// Stable order by VMID.
+	ordered := make([]model.VM, 0, len(resultVMs))
+	for _, vm := range resultVMs {
+		ordered = append(ordered, vm)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].VMID < ordered[j].VMID })
+
+	for _, vm := range ordered {
 		d.VMs = append(d.VMs, vm)
 		for _, nic := range vm.SortedNICs() {
 			reason := nic.ExcludeReason

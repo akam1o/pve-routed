@@ -7,6 +7,7 @@ proxmox:
 events:
   tap_pattern: '^tap([0-9]+)i([0-9]+)$'
   qemu_source: auto
+  # qmp_socket: /run/qemu-server/%d.qmp  # enable only after Phase 0 QMP verification
   debounce: 20ms
   queue_capacity: 4096
   api_concurrency: 8

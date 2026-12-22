@@ -139,6 +139,14 @@ metrics:`, 1)
 	}
 }
 
+func TestRejectInvalidQEMUSource(t *testing.T) {
+	bad := strings.Replace(sampleConfig, "qemu_source: auto", "qemu_source: invalid", 1)
+	_, err := Load([]byte(bad))
+	if err == nil || !strings.Contains(err.Error(), "qemu_source") {
+		t.Fatalf("expected qemu_source error, got %v", err)
+	}
+}
+
 func TestRejectNonCanonicalPrefix(t *testing.T) {
 	bad := strings.Replace(sampleConfig, "fixed_pool: 10.66.100.0/24", "fixed_pool: 10.66.100.1/24", 1)
 	_, err := Load([]byte(bad))

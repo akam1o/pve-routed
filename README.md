@@ -14,13 +14,14 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 - `vtysh` apply runner without a shell, and active-mode reconcile with FRR running-config diff and post-apply read-back verification
 - Host preflight checks for PVE SDN coexistence (`/etc/network/interfaces`, `/etc/frr/frr.conf.local`)
 - Read-only rtnetlink TAP watcher with per-VMID debouncing/coalescing (Linux)
-- QMP event client and pidfd process-exit helpers (not yet wired into the daemon)
+- QEMU watcher keyed by VMID, PID, and process start time
+  - pidfd process-exit monitoring by default
+  - optional QMP event path when `events.qmp_socket` is configured (verify on PVE in Phase 0 before enabling)
+- Inventory cache with targeted per-VM refetch on event triggers
 - `pve-routedctl validate|preflight|discover|diff|version`
 
 Not yet implemented (next steps):
 
-- QEMU watcher integration (independent QMP path with pidfd fallback)
-- Targeted per-VM refetch and cluster IP index optimization
 - FIB and BGP advertisement read-back verification
 - Shared snapshot of applied IPs for running VMs
 - systemd unit, deb package, Ansible integration, and metrics output

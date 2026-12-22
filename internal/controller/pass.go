@@ -12,8 +12,11 @@ import (
 )
 
 type PassOptions struct {
-	Active bool
-	Now    time.Time
+	Active  bool
+	Now     time.Time
+	Cache   *InventoryCache
+	Targets map[int]bool
+	Full    bool
 }
 
 type PassResult struct {
@@ -39,7 +42,12 @@ func RunPass(
 		opts.Now = time.Now()
 	}
 	var res PassResult
-	d := Discover(ctx, client, cfg, localNode)
+	var d Discovery
+	if opts.Cache != nil {
+		d = DiscoverCached(ctx, client, cfg, localNode, opts.Cache, opts.Targets, opts.Full, opts.Now)
+	} else {
+		d = Discover(ctx, client, cfg, localNode)
+	}
 	res.Discovery = d
 	res.Evaluation = Evaluate(cfg, d, previous, opts.Now)
 	res.Current = frr.EmptyCurrent()

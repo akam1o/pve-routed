@@ -55,6 +55,7 @@ type ProxmoxConfig struct {
 type EventsConfig struct {
 	TAPPattern     string   `yaml:"tap_pattern"`
 	QEMUSource     string   `yaml:"qemu_source"`
+	QMPSocket      string   `yaml:"qmp_socket"`
 	Debounce       Duration `yaml:"debounce"`
 	QueueCapacity  int      `yaml:"queue_capacity"`
 	APIConcurrency int      `yaml:"api_concurrency"`
@@ -253,6 +254,11 @@ func (c *Config) Validate() error {
 		if _, err := regexp.Compile(c.Events.TAPPattern); err != nil {
 			add("events.tap_pattern is invalid: %v", err)
 		}
+	}
+	switch c.Events.QEMUSource {
+	case "", "auto", "qmp", "pidfd":
+	default:
+		add("events.qemu_source must be auto, qmp, or pidfd, got %q", c.Events.QEMUSource)
 	}
 	if c.Events.QueueCapacity < 0 || c.Events.APIConcurrency < 0 {
 		add("events queue_capacity and api_concurrency must be non-negative")

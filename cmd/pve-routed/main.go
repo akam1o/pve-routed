@@ -18,6 +18,7 @@ import (
 	"github.com/akam1o/pve-routed/internal/preflight"
 	"github.com/akam1o/pve-routed/internal/proxmox"
 	"github.com/akam1o/pve-routed/internal/state"
+	"github.com/akam1o/pve-routed/internal/watchers"
 )
 
 func main() {
@@ -94,9 +95,25 @@ func main() {
 	defer stop()
 
 	deb := events.NewDebouncer(cfg.Events.Debounce.Std(), 256)
+	qemuWatcher := watchers.New(ctx, watchers.Config{
+		Source:    cfg.Events.QEMUSource,
+		QMPSocket: cfg.Events.QMPSocket,
+	}, func(ev watchers.Event) {
+		switch ev.Kind {
+		case watchers.EventQMPConnected, watchers.EventQMPDisconnected, watchers.EventDegraded:
+			log.Info("qemu watcher", "vmid", ev.VMID, "kind", string(ev.Kind), "detail", ev.Detail)
+		}
+		if ev.VMID > 0 {
+			immediate := ev.Kind == watchers.EventProcessExit || ev.Kind == watchers.EventShutdown
+			deb.Notify(ev.VMID, immediate)
+		} else {
+			deb.Notify(0, true)
+		}
+	})
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	defer func() {
 		cancelWatch()
+		qemuWatcher.Close()
 		deb.Close()
 	}()
 	if !*once && *watchLinks {
@@ -128,13 +145,21 @@ func main() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
+	cache := controller.NewInventoryCache()
+	var targets map[int]bool
+	full := true
 	for {
 		passCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		res, err := controller.RunPass(passCtx, cfg, client, runner, localNode, previous, controller.PassOptions{
-			Active: active,
-			Now:    time.Now(),
+			Active:  active,
+			Now:     time.Now(),
+			Cache:   cache,
+			Targets: targets,
+			Full:    full,
 		})
 		cancel()
+		targets = nil
+		full = false
 		if err != nil {
 			log.Error("reconcile pass failed", "error", err)
 			if *once {
@@ -162,6 +187,15 @@ func main() {
 				}
 			}
 			previous = res.Evaluation.Ownership.Records
+			if res.Discovery.Complete {
+				local := map[int]int{}
+				for _, vm := range res.Discovery.VMs {
+					if vm.Node == localNode && vm.PID > 0 && vm.Status != "stopped" {
+						local[vm.VMID] = vm.PID
+					}
+				}
+				qemuWatcher.Sync(local)
+			}
 		}
 		if *once {
 			return
@@ -181,19 +215,38 @@ func main() {
 					return
 				}
 				log.Info("reconcile trigger", "key", key, "overflow", deb.Overflow())
+				if key == 0 || deb.Overflow() {
+					full = true
+				} else {
+					if targets == nil {
+						targets = map[int]bool{}
+					}
+					targets[key] = true
+				}
 				if deb.Overflow() {
 					deb.ClearOverflow()
 				}
 			drain:
 				for {
 					select {
-					case _, ok := <-deb.C():
+					case k, ok := <-deb.C():
 						if !ok {
 							break drain
+						}
+						if k == 0 || deb.Overflow() {
+							full = true
+						} else {
+							if targets == nil {
+								targets = map[int]bool{}
+							}
+							targets[k] = true
 						}
 					default:
 						break drain
 					}
+				}
+				if full {
+					targets = nil
 				}
 				break waitLoop
 			}

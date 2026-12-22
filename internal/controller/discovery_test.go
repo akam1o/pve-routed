@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -95,5 +96,79 @@ func TestDiscoverAndDuplicate(t *testing.T) {
 	}
 	if len(res.Desired.StaticRoutes) != 1 {
 		t.Fatalf("expected one static route, got %d", len(res.Desired.StaticRoutes))
+	}
+}
+
+func TestDiscoverCachedRefetchesOnlyTargets(t *testing.T) {
+	var mu sync.Mutex
+	configCalls := map[int]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/cluster/resources":
+			_, _ = w.Write([]byte(`[
+				{"id":"qemu/101","type":"qemu","vmid":101,"node":"n1"},
+				{"id":"qemu/102","type":"qemu","vmid":102,"node":"n1"}
+			]`))
+		case "/nodes/n1/qemu/101/config":
+			mu.Lock()
+			configCalls[101]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:01,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.11/32,gw=10.66.100.1"}`))
+		case "/nodes/n1/qemu/101/status/current":
+			_, _ = w.Write([]byte(`{"vmid":101,"status":"running","qmpstatus":"running","pid":101,"uptime":200}`))
+		case "/nodes/n1/qemu/102/config":
+			mu.Lock()
+			configCalls[102]++
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:02,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.12/32,gw=10.66.100.1"}`))
+		case "/nodes/n1/qemu/102/status/current":
+			_, _ = w.Write([]byte(`{"vmid":102,"status":"running","qmpstatus":"running","pid":102,"uptime":100}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg, err := config.Load([]byte(controllerConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenPath, []byte("root@pam!pve-routed=secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client, err := proxmox.NewClient(srv.URL, tokenPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Proxmox.Endpoint = srv.URL
+	cache := NewInventoryCache()
+	now := time.Now()
+	getCalls := func(vmid int) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return configCalls[vmid]
+	}
+	d := DiscoverCached(context.Background(), client, cfg, "n1", cache, nil, true, now)
+	if !d.Complete || len(d.VMs) != 2 {
+		t.Fatalf("first discovery complete=%v vms=%d errors=%v", d.Complete, len(d.VMs), d.Errors)
+	}
+	if getCalls(101) != 1 || getCalls(102) != 1 {
+		t.Fatalf("initial calls = %v", configCalls)
+	}
+	d = DiscoverCached(context.Background(), client, cfg, "n1", cache, map[int]bool{101: true}, false, now.Add(time.Second))
+	if !d.Complete || len(d.VMs) != 2 {
+		t.Fatalf("cached discovery complete=%v vms=%d errors=%v", d.Complete, len(d.VMs), d.Errors)
+	}
+	if getCalls(101) != 2 || getCalls(102) != 1 {
+		t.Fatalf("targeted calls = %v", configCalls)
+	}
+	d = DiscoverCached(context.Background(), client, cfg, "n1", cache, nil, false, now.Add(20*time.Second))
+	if !d.Complete || len(d.VMs) != 2 {
+		t.Fatalf("ttl discovery complete=%v vms=%d errors=%v", d.Complete, len(d.VMs), d.Errors)
+	}
+	if getCalls(101) != 3 || getCalls(102) != 2 {
+		t.Fatalf("ttl calls = %v", configCalls)
 	}
 }

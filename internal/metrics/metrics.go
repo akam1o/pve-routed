@@ -24,6 +24,8 @@ type Metrics struct {
 	actualPeers     int
 	conflicts       int
 	unknown         int
+	drift           int
+	queueDepth      int
 	appliedTotal    uint64
 	verifiedTotal   uint64
 	incompleteTotal uint64
@@ -59,6 +61,8 @@ type PassObservation struct {
 	ActualPeers    int
 	Conflicts      int
 	Unknown        int
+	Drift          int
+	QueueDepth     int
 	Applied        bool
 	Verified       bool
 	Incomplete     bool
@@ -80,6 +84,8 @@ func (m *Metrics) ObservePass(o PassObservation) {
 	m.actualPeers = o.ActualPeers
 	m.conflicts = o.Conflicts
 	m.unknown = o.Unknown
+	m.drift = o.Drift
+	m.queueDepth = o.QueueDepth
 	if o.Applied {
 		m.appliedTotal++
 	}
@@ -111,6 +117,8 @@ func (m *Metrics) Handler() http.Handler {
 		writeMetric(&b, "pve_routed_actual_peers", "gauge", "Managed BGP peers present in FRR.", fmt.Sprintf("%d", m.actualPeers))
 		writeMetric(&b, "pve_routed_conflicts", "gauge", "Duplicate fixed-IP conflicts in the last pass.", fmt.Sprintf("%d", m.conflicts))
 		writeMetric(&b, "pve_routed_unknown", "gauge", "VMs in Unknown phase in the last pass.", fmt.Sprintf("%d", m.unknown))
+		writeMetric(&b, "pve_routed_drift", "gauge", "Running-IP drift entries in the last pass.", fmt.Sprintf("%d", m.drift))
+		writeMetric(&b, "pve_routed_queue_depth", "gauge", "Pending event keys in the debouncer queue.", fmt.Sprintf("%d", m.queueDepth))
 		writeMetric(&b, "pve_routed_applied_total", "counter", "Passes that applied FRR changes.", fmt.Sprintf("%d", m.appliedTotal))
 		writeMetric(&b, "pve_routed_verified_total", "counter", "Passes that verified FIB and BGP state.", fmt.Sprintf("%d", m.verifiedTotal))
 		writeMetric(&b, "pve_routed_incomplete_inventory_total", "counter", "Passes with incomplete inventory.", fmt.Sprintf("%d", m.incompleteTotal))

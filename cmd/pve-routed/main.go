@@ -314,10 +314,12 @@ func main() {
 					passObs.Unknown++
 				}
 			}
+			passObs.Drift = len(res.Drift)
 			passObs.Applied = res.Applied
 			passObs.Verified = res.Verified
 			passObs.Incomplete = !res.Discovery.Complete
 		}
+		passObs.QueueDepth = deb.Pending()
 		metricsRegistry.ObservePass(passObs)
 		if err != nil {
 			log.Error("reconcile pass failed", "error", err)

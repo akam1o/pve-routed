@@ -177,6 +177,7 @@ func cmdDiff(args []string) error {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
 	currentFile := fs.String("current-file", "", "file containing `vtysh -c 'show running-config'` output")
+	readFRR := fs.Bool("read-frr", false, "read the current running-config directly through vtysh")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -209,7 +210,14 @@ func cmdDiff(args []string) error {
 	}
 	res := controller.Evaluate(cfg, d, nil, time.Now())
 	current := frr.EmptyCurrent()
-	if *currentFile != "" {
+	if *readFRR {
+		runner := &frr.VtyshRunner{Path: cfg.FRR.Vtysh, Timeout: cfg.FRR.Timeout.Std()}
+		text, err := runner.ShowRunningConfig(ctx)
+		if err != nil {
+			return err
+		}
+		current = frr.ParseRunningConfig(text, cfg)
+	} else if *currentFile != "" {
 		b, err := os.ReadFile(*currentFile)
 		if err != nil {
 			return err

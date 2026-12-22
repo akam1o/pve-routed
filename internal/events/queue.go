@@ -35,6 +35,13 @@ func NewDebouncer(debounce time.Duration, capacity int) *Debouncer {
 
 func (d *Debouncer) C() <-chan int { return d.out }
 
+// Pending returns the number of timers waiting plus queued output keys.
+func (d *Debouncer) Pending() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.timers) + len(d.out)
+}
+
 func (d *Debouncer) Overflow() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()

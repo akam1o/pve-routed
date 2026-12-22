@@ -27,6 +27,9 @@ func TestDebouncerCoalesces(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		d.Notify(101, false)
 	}
+	if d.Pending() != 1 {
+		t.Fatalf("pending = %d", d.Pending())
+	}
 	select {
 	case key := <-d.C():
 		if key != 101 {

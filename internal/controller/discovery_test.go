@@ -41,6 +41,11 @@ networks:
       local_as: 65200
       remote_as: 65300
       vip_pool: 10.66.101.0/24
+bgp_peers:
+  - vmid: 201
+    nic: net0
+    allowed_prefixes: [10.66.101.100/32]
+    maximum_prefix: 1
 `
 
 func TestDiscoverAndDuplicate(t *testing.T) {

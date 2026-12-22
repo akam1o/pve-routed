@@ -277,7 +277,10 @@ func main() {
 	var targets map[int]bool
 	full := true
 	var lastFull time.Time
+	var eventAt time.Time
 	for {
+		triggerTime := eventAt
+		eventAt = time.Time{}
 		if !full && !lastFull.IsZero() && time.Since(lastFull) >= fullInterval {
 			full = true
 			targets = nil
@@ -322,6 +325,9 @@ func main() {
 			passObs.Incomplete = !res.Discovery.Complete
 		}
 		passObs.QueueDepth = deb.Pending()
+		if !triggerTime.IsZero() {
+			passObs.EventLatency = time.Since(triggerTime)
+		}
 		metricsRegistry.ObservePass(passObs)
 		if err != nil {
 			log.Error("reconcile pass failed", "error", err)
@@ -426,10 +432,12 @@ func main() {
 					continue
 				}
 				log.Info("config reloaded")
+				eventAt = time.Now()
 				full = true
 				targets = nil
 				break waitLoop
 			case <-transitionC:
+				eventAt = time.Now()
 				targets = transitions.Targets()
 				full = false
 				break waitLoop
@@ -437,7 +445,11 @@ func main() {
 				if !ok {
 					return
 				}
+				eventAt = time.Now()
 				log.Info("reconcile trigger", "key", key, "overflow", deb.Overflow())
+				if deb.Overflow() {
+					metricsRegistry.ObserveEvent("queue-overflow")
+				}
 				if key == 0 || deb.Overflow() {
 					full = true
 				} else {

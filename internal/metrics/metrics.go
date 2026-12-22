@@ -28,6 +28,7 @@ type Metrics struct {
 	queueDepth       int
 	peersEstablished int
 	peersTotal       int
+	eventLatency     float64
 	appliedTotal     uint64
 	verifiedTotal    uint64
 	incompleteTotal  uint64
@@ -67,6 +68,7 @@ type PassObservation struct {
 	QueueDepth       int
 	PeersEstablished int
 	PeersTotal       int
+	EventLatency     time.Duration
 	Applied          bool
 	Verified         bool
 	Incomplete       bool
@@ -92,6 +94,9 @@ func (m *Metrics) ObservePass(o PassObservation) {
 	m.queueDepth = o.QueueDepth
 	m.peersEstablished = o.PeersEstablished
 	m.peersTotal = o.PeersTotal
+	if o.EventLatency > 0 {
+		m.eventLatency = o.EventLatency.Seconds()
+	}
 	if o.Applied {
 		m.appliedTotal++
 	}
@@ -117,6 +122,7 @@ func (m *Metrics) Handler() http.Handler {
 		writeMetric(&b, "pve_routed_passes_total", "counter", "Total reconcile passes.", fmt.Sprintf("%d", m.passesTotal))
 		writeMetric(&b, "pve_routed_pass_failures_total", "counter", "Failed reconcile passes.", fmt.Sprintf("%d", m.passFailures))
 		writeMetric(&b, "pve_routed_sync_duration_seconds", "gauge", "Duration of the last reconcile pass.", fmt.Sprintf("%.6f", m.lastDuration))
+		writeMetric(&b, "pve_routed_event_to_frr_latency_seconds", "gauge", "Latency from an event trigger to reconcile completion.", fmt.Sprintf("%.6f", m.eventLatency))
 		writeMetric(&b, "pve_routed_expected_routes", "gauge", "Desired managed /32 static routes.", fmt.Sprintf("%d", m.expectedRoutes))
 		writeMetric(&b, "pve_routed_actual_routes", "gauge", "Managed /32 static routes present in FRR.", fmt.Sprintf("%d", m.actualRoutes))
 		writeMetric(&b, "pve_routed_expected_peers", "gauge", "Desired managed BGP peers.", fmt.Sprintf("%d", m.expectedPeers))

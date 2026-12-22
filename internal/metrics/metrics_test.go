@@ -16,7 +16,8 @@ func TestHandler(t *testing.T) {
 		Duration: 250 * time.Millisecond, ExpectedRoutes: 3, ActualRoutes: 3,
 		ExpectedPeers: 1, ActualPeers: 1, Conflicts: 1, Unknown: 0,
 		Drift: 1, QueueDepth: 2, PeersEstablished: 1, PeersTotal: 2,
-		Applied: true, Verified: true,
+		EventLatency: 50 * time.Millisecond,
+		Applied:      true, Verified: true,
 	})
 	req := httptest.NewRequest("GET", "/metrics", nil)
 	rec := httptest.NewRecorder()
@@ -24,6 +25,7 @@ func TestHandler(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"pve_routed_passes_total 1",
+		"pve_routed_event_to_frr_latency_seconds 0.050000",
 		"pve_routed_expected_routes 3",
 		"pve_routed_conflicts 1",
 		"pve_routed_drift 1",

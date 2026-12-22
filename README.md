@@ -28,7 +28,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 
 Remaining before production rollout:
 
-- real-machine Phase 0 verification of QMP access, Keepalived unicast VRRP, and FRR JSON fixtures
+- Keepalived unicast VRRP verification and guest Cloud-Init `/32` on-link verification on test VMs
 - multi-node acceptance tests for live migration, HA restart, and FRR reload recovery
 
 ## Development Safety Constraints

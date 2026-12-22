@@ -351,3 +351,13 @@ PVE SDN apply has two effects that matter to pve-routed:
 ### 12.1 Phase 0 Finding on PVE 9.3.1 QMP
 
 On PVE 9.3.1, QEMU is started with a main QMP socket at `/run/qemu-server/<vmid>.qmp` and a separate `qmp-event` chardev connected to `/var/run/qmeventd.sock`. qmeventd consumes the event stream, and there is no public independent QMP event subscription endpoint by default. Sharing the main QMP socket risks interfering with PVE management clients, so `events.qemu_source: auto` with an empty `events.qmp_socket` uses the pidfd fallback. QMP is only used when `events.qmp_socket` is explicitly configured after verification in the target environment.
+
+### 12.2 Phase 0 Verification on FRR 10.6.1
+
+The base and dynamic FRR configuration was applied in an isolated mount and network namespace on a PVE 9.3.1 node (FRR 10.6.1, no host network or FRR service changes). Results:
+
+- The base configuration (peer-group with `local-as`, `import-check`, route-map) and the generated static route, prefix-list, route-map, and neighbor configuration were accepted.
+- `show ip route 10.66.100.21/32 json` returns an array under the prefix key; the nexthop contains `interfaceName: "vmbr_bgp"`, `fib: true`, and `active: true`.
+- `show bgp ipv4 unicast 10.66.100.21/32 json` returns `paths` with `valid: true`, `local: true`, and a `bestpath` object. After removal, a transient path with `valid: false` and `removed: true` can appear before the object becomes `{}`.
+- Removal with `no neighbor`, `no network`, `no route-map`, `no ip prefix-list`, and `no ip route ... tag ...` removes the running config immediately, while FIB/BGP operational state converges asynchronously. pve-routed therefore retries operational verification for up to 3 seconds after apply.
+- Real FRR 10.6.1 running-config output is captured in `internal/frr/testdata/running-config.txt` as a regression fixture.

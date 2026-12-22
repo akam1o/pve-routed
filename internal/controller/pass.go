@@ -99,7 +99,7 @@ func RunPass(
 		}
 		res.Current = after
 		if verifier, ok := runner.(frr.Verifier); ok {
-			if err := frr.VerifyDesired(ctx, verifier, res.Evaluation.Desired); err != nil {
+			if err := verifyWithRetry(ctx, verifier, res.Evaluation.Desired, 3*time.Second); err != nil {
 				return res, fmt.Errorf("post-apply verification: %w", err)
 			}
 			res.Verified = true
@@ -111,4 +111,24 @@ func RunPass(
 		}
 	}
 	return res, nil
+}
+
+// verifyWithRetry tolerates the short delay between vtysh configuration
+// application and FRR updating FIB/BGP operational state.
+func verifyWithRetry(ctx context.Context, v frr.Verifier, desired frr.Desired, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		err := frr.VerifyDesired(ctx, v, desired)
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }

@@ -24,11 +24,23 @@ func TestVerifyDesiredSuccess(t *testing.T) {
 	d.StaticRoutes[p.String()] = StaticRoute{Prefix: p, Bridge: "vmbr_bgp", Tag: 42000}
 	d.Networks[p.String()] = Network{Prefix: p}
 	v := &fakeVerifier{
-		routeJSON: []byte(`{"10.66.100.21/32":{"nexthops":[{"interfaceName":"vmbr_bgp","fib":true,"active":true}]}}`),
-		bgpJSON:   []byte(`{"10.66.100.21/32":{"paths":[{"valid":true,"bestpath":true}]}}`),
+		routeJSON: []byte(`{"10.66.100.21/32":[{"prefix":"10.66.100.21/32","protocol":"static","tag":42000,"nexthops":[{"fib":true,"interfaceName":"vmbr_bgp","active":true}]}]}`),
+		bgpJSON:   []byte(`{"prefix":"10.66.100.21/32","pathCount":1,"paths":[{"valid":true,"local":true,"sourced":true,"bestpath":{"overall":true}}]}`),
 	}
 	if err := VerifyDesired(context.Background(), v, d); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVerifyDesiredRejectsRemovedBGPPath(t *testing.T) {
+	d := NewDesired()
+	p := netip.MustParsePrefix("10.66.100.21/32")
+	d.Networks[p.String()] = Network{Prefix: p}
+	v := &fakeVerifier{
+		bgpJSON: []byte(`{"prefix":"10.66.100.21/32","paths":[{"valid":false,"removed":true,"bestpath":{"overall":true}}]}`),
+	}
+	if err := VerifyDesired(context.Background(), v, d); err == nil {
+		t.Fatal("expected removed BGP path to fail verification")
 	}
 }
 

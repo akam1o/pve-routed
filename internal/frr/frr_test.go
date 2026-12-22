@@ -2,6 +2,7 @@ package frr
 
 import (
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 
@@ -119,6 +120,28 @@ func TestDiffRemovalOrder(t *testing.T) {
 	checkOrder(t, joined, "no network 10.66.100.21/32", "no route-map PVER-201-0")
 	checkOrder(t, joined, "no route-map PVER-201-0", "no ip prefix-list PVER-201-0")
 	checkOrder(t, joined, "no ip prefix-list PVER-201-0", "no ip route 10.66.100.21/32 vmbr_bgp tag 42000")
+}
+
+func TestParseRealFRR10RunningConfig(t *testing.T) {
+	cfg := mustConfig(t)
+	b, err := os.ReadFile("testdata/running-config.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur := ParseRunningConfig(string(b), cfg)
+	if len(cur.StaticRoutes) != 1 || len(cur.Networks) != 1 || len(cur.Peers) != 1 || len(cur.Policies) != 1 {
+		t.Fatalf("parsed current = %+v", cur)
+	}
+	if _, ok := cur.Networks["10.66.100.21/32"]; !ok {
+		t.Fatalf("networks = %+v", cur.Networks)
+	}
+	if _, ok := cur.Networks["10.66.12.38/32"]; ok {
+		t.Fatal("base host network was adopted")
+	}
+	p := cur.Peers["10.66.100.21"]
+	if p.Description != "pve-routed-vm201-net0" || p.MaximumPrefix != 1 || p.PeerGroup != "PVE-VM" {
+		t.Fatalf("peer = %+v", p)
+	}
 }
 
 func TestParseIgnoresBaseConfig(t *testing.T) {

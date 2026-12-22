@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/akam1o/pve-routed/internal/config"
+	"github.com/akam1o/pve-routed/internal/frr"
 	"github.com/akam1o/pve-routed/internal/ownership"
 	"github.com/akam1o/pve-routed/internal/proxmox"
 )
@@ -175,6 +176,33 @@ func TestRunPassVerifiesOperationalState(t *testing.T) {
 	}
 	if _, err := RunPass(context.Background(), cfg, client, runner2, "n1", nil, PassOptions{Active: true, Now: time.Now()}); err == nil {
 		t.Fatal("expected operational verification failure")
+	}
+}
+
+type flakyVerifier struct{ calls int }
+
+func (f *flakyVerifier) ShowIPRouteJSON(context.Context, netip.Prefix) ([]byte, error) {
+	f.calls++
+	if f.calls == 1 {
+		return []byte(`{}`), nil
+	}
+	return []byte(`{"10.66.100.11/32":[{"nexthops":[{"interfaceName":"vmbr_bgp","fib":true,"active":true}]}]}`), nil
+}
+func (f *flakyVerifier) ShowBGPIPv4JSON(context.Context, netip.Prefix) ([]byte, error) {
+	return []byte(`{"prefix":"10.66.100.11/32","paths":[{"valid":true}]}`), nil
+}
+
+func TestVerifyWithRetry(t *testing.T) {
+	d := frr.NewDesired()
+	p := netip.MustParsePrefix("10.66.100.11/32")
+	d.StaticRoutes[p.String()] = frr.StaticRoute{Prefix: p, Bridge: "vmbr_bgp", Tag: 42000}
+	d.Networks[p.String()] = frr.Network{Prefix: p}
+	v := &flakyVerifier{}
+	if err := verifyWithRetry(context.Background(), v, d, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if v.calls < 2 {
+		t.Fatalf("expected retry, calls=%d", v.calls)
 	}
 }
 

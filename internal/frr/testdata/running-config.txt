@@ -1,0 +1,43 @@
+Building configuration...
+
+Current configuration:
+!
+frr version 10.6.1
+frr defaults datacenter
+hostname pve-routed-test
+log syslog informational
+service integrated-vtysh-config
+!
+ip prefix-list PVER-201-0 seq 10 permit 10.66.101.100/32
+!
+route-map PVER-201-0 permit 10
+ match ip address prefix-list PVER-201-0
+exit
+!
+route-map RM-VM-DENY deny 10
+exit
+!
+ip route 10.66.100.21/32 vmbr_bgp tag 42000
+!
+router bgp 65101
+ bgp router-id 10.66.12.38
+ neighbor PVE-VM peer-group
+ neighbor PVE-VM remote-as 65300
+ neighbor PVE-VM local-as 65200 no-prepend replace-as
+ neighbor PVE-VM disable-connected-check
+ neighbor PVE-VM update-source 10.66.100.1
+ neighbor 10.66.100.21 peer-group PVE-VM
+ neighbor 10.66.100.21 description pve-routed-vm201-net0
+ use-underlays-nexthop-weight
+ !
+ address-family ipv4 unicast
+  network 10.66.12.38/32
+  network 10.66.100.21/32
+  neighbor PVE-VM route-map RM-VM-DENY in
+  neighbor PVE-VM route-map RM-VM-DENY out
+  neighbor 10.66.100.21 maximum-prefix 1
+  neighbor 10.66.100.21 route-map PVER-201-0 in
+ exit-address-family
+exit
+!
+end

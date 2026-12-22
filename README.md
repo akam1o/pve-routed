@@ -24,7 +24,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 - Applied-IP snapshots on shared storage with running-IP drift detection
 - Prometheus metrics endpoint (`/metrics`)
 - CLI: `validate`, `preflight`, `phase0`, `discover`, `diff`, `snapshot`, `vm list`, `route list`, `peer list`, `explain`, `reconcile`, `withdraw`
-- systemd unit, deb build script (`make deb`), and Ansible example
+- systemd unit, deb build script (`make deb`), and Ansible role (`packaging/ansible/roles/pve_routed`)
 
 Remaining before production rollout:
 

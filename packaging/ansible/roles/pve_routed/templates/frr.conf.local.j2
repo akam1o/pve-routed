@@ -1,0 +1,27 @@
+frr version 10.6.1
+frr defaults datacenter
+hostname {{ inventory_hostname }}
+log syslog informational
+service integrated-vtysh-config
+!
+route-map RM-VM-DENY deny 10
+!
+router bgp {{ pve_routed_frr_asn }}
+ bgp router-id {{ pve_routed_frr_router_id }}
+ bgp network import-check
+ neighbor PVE-VM peer-group
+ neighbor PVE-VM remote-as {{ pve_routed_frr_remote_as }}
+ neighbor PVE-VM local-as {{ pve_routed_frr_local_as }} no-prepend replace-as
+ neighbor PVE-VM update-source {{ pve_routed_gateway }}
+ neighbor PVE-VM disable-connected-check
+ address-family ipv4 unicast
+  network {{ pve_routed_frr_representative_ip }}/32
+  neighbor PVE-VM activate
+  neighbor PVE-VM route-map RM-VM-DENY in
+  neighbor PVE-VM route-map RM-VM-DENY out
+ exit-address-family
+!
+{{ pve_routed_frr_extra_config }}
+!
+line vty
+!

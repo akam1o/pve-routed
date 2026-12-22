@@ -1,0 +1,25 @@
+---
+pve_routed_deb: /tmp/pve-routed_0.1.0-dev_amd64.deb
+pve_routed_config_src: "{{ playbook_dir | default(inventory_dir) }}/../examples/config.yaml"
+
+pve_routed_bridge: vmbr_bgp
+pve_routed_gateway: 10.66.100.1
+pve_routed_gateway_cidr: "{{ pve_routed_gateway }}/32"
+pve_routed_gateway_mac: "02:00:00:00:00:01"
+
+pve_routed_manage_bridge: false
+pve_routed_manage_frr_local: false
+pve_routed_manage_sysctl: false
+pve_routed_run_preflight: true
+pve_routed_start_service: false
+
+pve_routed_frr_asn: 65101
+pve_routed_frr_router_id: 10.66.12.38
+pve_routed_frr_representative_ip: 10.66.12.38
+pve_routed_frr_local_as: 65200
+pve_routed_frr_remote_as: 65300
+pve_routed_frr_extra_config: ""
+
+pve_routed_sysctl_rp_filter: 2
+pve_routed_sysctl_file: /etc/sysctl.d/90-pve-routed.conf
+pve_routed_reload_frr: false

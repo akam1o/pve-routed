@@ -1,0 +1,70 @@
+---
+- name: Install pve-routed package
+  ansible.builtin.apt:
+    deb: "{{ pve_routed_deb }}"
+    state: present
+  when: pve_routed_deb is defined and (pve_routed_deb | length > 0)
+
+- name: Ensure pve-routed config directory exists
+  ansible.builtin.file:
+    path: /etc/pve-routed
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install pve-routed config
+  ansible.builtin.copy:
+    src: "{{ pve_routed_config_src }}"
+    dest: /etc/pve-routed/config.yaml
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Restart pve-routed
+
+- name: Install persistent bridge config outside the SDN-managed file
+  ansible.builtin.template:
+    src: interfaces-pve-routed.j2
+    dest: "/etc/network/interfaces.d/pve-routed-{{ pve_routed_bridge }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pve_routed_manage_bridge | bool
+
+- name: Install SDN-safe local FRR base config
+  ansible.builtin.template:
+    src: frr.conf.local.j2
+    dest: /etc/frr/frr.conf.local
+    owner: root
+    group: frr
+    mode: "0640"
+  when: pve_routed_manage_frr_local | bool
+  notify: Reload FRR
+
+- name: Install host sysctl settings
+  ansible.builtin.template:
+    src: sysctl-pve-routed.conf.j2
+    dest: "{{ pve_routed_sysctl_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: pve_routed_manage_sysctl | bool
+  notify: Apply sysctl
+
+- name: Validate pve-routed config
+  ansible.builtin.command:
+    cmd: pve-routedctl validate -config /etc/pve-routed/config.yaml
+  changed_when: false
+
+- name: Run host preflight checks
+  ansible.builtin.command:
+    cmd: pve-routedctl preflight -config /etc/pve-routed/config.yaml
+  changed_when: false
+  when: pve_routed_run_preflight | bool
+
+- name: Enable and start pve-routed service
+  ansible.builtin.systemd:
+    name: pve-routed
+    enabled: true
+    state: started
+  when: pve_routed_start_service | bool

@@ -1,0 +1,17 @@
+---
+- name: Restart pve-routed
+  ansible.builtin.systemd:
+    name: pve-routed
+    state: restarted
+  when: pve_routed_start_service | bool
+
+- name: Reload FRR
+  ansible.builtin.command:
+    cmd: systemctl try-reload-or-restart frr
+  changed_when: true
+  when: pve_routed_reload_frr | bool
+
+- name: Apply sysctl
+  ansible.builtin.command:
+    cmd: "sysctl -p {{ pve_routed_sysctl_file }}"
+  changed_when: true

@@ -1,6 +1,6 @@
 auto {{ pve_routed_bridge }}
 iface {{ pve_routed_bridge }} inet static
-    address {{ pve_routed_gateway }}
+    address {{ pve_routed_gateway_cidr }}
     hwaddress {{ pve_routed_gateway_mac }}
     bridge_ports none
     bridge_stp off

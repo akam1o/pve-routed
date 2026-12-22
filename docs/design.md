@@ -347,3 +347,7 @@ PVE SDN apply has two effects that matter to pve-routed:
 2. If PVE SDN manages FRR (controllers, fabrics, route-maps, prefix-lists, zone routes, or `/etc/frr/frr.conf.local`), SDN apply regenerates `/etc/frr/frr.conf` and reloads or restarts FRR. The Ansible-managed base configuration must therefore live in `/etc/frr/frr.conf.local` so SDN merges it. pve-routed's dynamic configuration is lost on FRR reload; the daemon detects the difference on the next reconcile and re-applies it. Avoid writing `/etc/frr/frr.conf` directly while SDN FRR is active.
 
 `pve-routedctl preflight` checks that each configured bridge is persistently defined outside the SDN-managed file, has no physical ports, and that the FRR base configuration is SDN-safe. Active mode refuses to start when preflight reports an error.
+
+### 12.1 Phase 0 Finding on PVE 9.3.1 QMP
+
+On PVE 9.3.1, QEMU is started with a main QMP socket at `/run/qemu-server/<vmid>.qmp` and a separate `qmp-event` chardev connected to `/var/run/qmeventd.sock`. qmeventd consumes the event stream, and there is no public independent QMP event subscription endpoint by default. Sharing the main QMP socket risks interfering with PVE management clients, so `events.qemu_source: auto` with an empty `events.qmp_socket` uses the pidfd fallback. QMP is only used when `events.qmp_socket` is explicitly configured after verification in the target environment.

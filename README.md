@@ -21,7 +21,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 - Post-apply FIB (`show ip route ... json`) and BGP (`show bgp ipv4 unicast ... json`) verification
 - Applied-IP snapshots on shared storage with running-IP drift detection
 - Prometheus metrics endpoint (`/metrics`)
-- CLI: `validate`, `preflight`, `discover`, `diff`, `snapshot`, `vm list`, `route list`, `peer list`, `explain`, `reconcile`
+- CLI: `validate`, `preflight`, `phase0`, `discover`, `diff`, `snapshot`, `vm list`, `route list`, `peer list`, `explain`, `reconcile`
 - systemd unit, deb build script (`make deb`), and Ansible example
 
 Remaining before production rollout:

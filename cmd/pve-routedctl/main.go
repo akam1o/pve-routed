@@ -35,6 +35,8 @@ func main() {
 		err = cmdDiscover(os.Args[2:])
 	case "preflight":
 		err = cmdPreflight(os.Args[2:])
+	case "phase0":
+		err = cmdPhase0(os.Args[2:])
 	case "snapshot":
 		err = cmdSnapshot(os.Args[2:])
 	case "vm":
@@ -63,7 +65,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|diff|discover|snapshot|vm|route|peer|explain|reconcile|version> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|phase0|diff|discover|snapshot|vm|route|peer|explain|reconcile|version> [flags]")
 }
 
 func cmdSnapshot(args []string) error {

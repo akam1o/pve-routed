@@ -1,0 +1,53 @@
+mode: dry-run
+proxmox:
+  node: auto
+  endpoint: https://127.0.0.1:8006
+  token_file: /etc/pve-routed/api-token
+  ca_file: /etc/pve/pve-root-ca.pem
+events:
+  tap_pattern: '^tap([0-9]+)i([0-9]+)$'
+  qemu_source: auto
+  debounce: 20ms
+  queue_capacity: 4096
+  api_concurrency: 8
+reconcile:
+  inventory_interval: 10s
+  transition_interval: 100ms
+  transition_burst: 5s
+  transition_backoff_max: 1s
+  full_interval: 30s
+  config_cache_ttl: 10s
+  retry_min: 1s
+  retry_max: 30s
+frr:
+  asn: 65101
+  vtysh: /usr/bin/vtysh
+  timeout: 3s
+  static_tag: 42000
+networks:
+  - bridge: vmbr_bgp
+    gateway: 10.66.100.1
+    fixed_pool: 10.66.100.0/24
+    excluded_addresses: [10.66.100.0, 10.66.100.1, 10.66.100.255]
+    # Source addresses accepted from VM TAPs. Outside these ranges, the host
+    # drops VM-originated IPv4 packets. Defaults to fixed_pool + bgp.vip_pool.
+    source_accept_ranges:
+      - 10.66.100.0/24
+      - 10.66.101.0/24
+    bgp:
+      tag: bgp-peer
+      peer_group: PVE-VM
+      local_as: 65200
+      remote_as: 65300
+      vip_pool: 10.66.101.0/24
+bgp_peers:
+  - vmid: 201
+    nic: net0
+    allowed_prefixes: [10.66.101.100/32]
+    maximum_prefix: 1
+  - vmid: 202
+    nic: net0
+    allowed_prefixes: [10.66.101.100/32]
+    maximum_prefix: 1
+metrics:
+  listen: 127.0.0.1:9810

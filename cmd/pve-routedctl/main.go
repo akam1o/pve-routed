@@ -1,0 +1,148 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/akam1o/pve-routed/internal/config"
+	"github.com/akam1o/pve-routed/internal/controller"
+	"github.com/akam1o/pve-routed/internal/frr"
+	"github.com/akam1o/pve-routed/internal/proxmox"
+)
+
+const version = "0.1.0-dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "validate":
+		err = cmdValidate(os.Args[2:])
+	case "diff":
+		err = cmdDiff(os.Args[2:])
+	case "discover":
+		err = cmdDiscover(os.Args[2:])
+	case "version":
+		fmt.Println("pve-routedctl", version)
+	case "help", "-h", "--help":
+		usage()
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n", os.Args[1])
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|diff|discover|version> [flags]")
+}
+
+func cmdValidate(args []string) error {
+	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.LoadFile(*path)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("config ok: mode=%s networks=%d bgp_peers=%d static_tag=%d\n",
+		cfg.Mode, len(cfg.Networks), len(cfg.BGPPeers), cfg.FRR.StaticTag)
+	for _, n := range cfg.CompiledNetworks() {
+		fmt.Printf("  bridge=%s gateway=%s fixed_pool=%s accept_ranges=%v\n",
+			n.Config.Bridge, n.Gateway, n.FixedPool, n.AcceptRanges)
+	}
+	return nil
+}
+
+func cmdDiff(args []string) error {
+	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	currentFile := fs.String("current-file", "", "file containing `vtysh -c 'show running-config'` output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.LoadFile(*path)
+	if err != nil {
+		return err
+	}
+	client, err := proxmox.NewClient(cfg.Proxmox.Endpoint, cfg.Proxmox.TokenFile, cfg.Proxmox.CAFile)
+	if err != nil {
+		return err
+	}
+	localNode, err := controller.ResolveLocalNode(cfg)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	d := controller.Discover(ctx, client, cfg, localNode)
+	res := controller.Evaluate(cfg, d, nil, time.Now())
+	current := frr.EmptyCurrent()
+	if *currentFile != "" {
+		b, err := os.ReadFile(*currentFile)
+		if err != nil {
+			return err
+		}
+		current = frr.ParseRunningConfig(string(b), cfg)
+	}
+	plan := frr.Diff(current, res.Desired, cfg)
+	if !d.Complete {
+		fmt.Fprintf(os.Stderr, "warning: inventory incomplete: %v\n", d.Errors)
+	}
+	for _, line := range plan.Lines {
+		fmt.Println(line)
+	}
+	if len(plan.Lines) == 0 {
+		fmt.Fprintln(os.Stderr, "no changes")
+	}
+	return nil
+}
+
+func cmdDiscover(args []string) error {
+	fs := flag.NewFlagSet("discover", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.LoadFile(*path)
+	if err != nil {
+		return err
+	}
+	client, err := proxmox.NewClient(cfg.Proxmox.Endpoint, cfg.Proxmox.TokenFile, cfg.Proxmox.CAFile)
+	if err != nil {
+		return err
+	}
+	localNode, err := controller.ResolveLocalNode(cfg)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	d := controller.Discover(ctx, client, cfg, localNode)
+	fmt.Printf("node=%s complete=%v vms=%d observations=%d excluded=%d errors=%d\n",
+		localNode, d.Complete, len(d.VMs), len(d.Observations), len(d.Excluded), len(d.Errors))
+	for _, e := range d.Excluded {
+		fmt.Printf("  excluded vmid=%d nic=%d node=%s reason=%s\n", e.VMID, e.NIC, e.Node, e.Reason)
+	}
+	for _, e := range d.Errors {
+		fmt.Println("  error:", e)
+	}
+	res := controller.Evaluate(cfg, d, nil, time.Now())
+	for _, dec := range res.Ownership.Decisions {
+		fmt.Printf("  decision vmid=%d nic=%d ip=%s phase=%s outcome=%s reason=%s\n",
+			dec.VMID, dec.NIC, dec.IP, dec.Phase, dec.Outcome, dec.Reason)
+	}
+	return nil
+}

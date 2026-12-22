@@ -18,6 +18,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
   - pidfd process-exit monitoring by default
   - optional QMP event path when `events.qmp_socket` is configured (verify on PVE in Phase 0 before enabling)
 - Inventory cache with targeted per-VM refetch on event triggers
+- Short-interval transition rechecks (100 ms for the first 5 s, then 1 s backoff)
 - Post-apply FIB (`show ip route ... json`) and BGP (`show bgp ipv4 unicast ... json`) verification
 - Applied-IP snapshots on shared storage with running-IP drift detection
 - Prometheus metrics endpoint (`/metrics`)

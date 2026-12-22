@@ -160,6 +160,38 @@ func main() {
 	defer ticker.Stop()
 
 	cache := controller.NewInventoryCache()
+	transitions := controller.NewTransitionTracker(
+		cfg.Reconcile.TransitionInterval.Std(),
+		cfg.Reconcile.TransitionBurst.Std(),
+		cfg.Reconcile.TransitionBackoffMax.Std(),
+	)
+	var transitionTimer *time.Timer
+	var transitionC <-chan time.Time
+	resetTransitionTimer := func() {
+		if transitionTimer != nil {
+			if !transitionTimer.Stop() {
+				select {
+				case <-transitionTimer.C:
+				default:
+				}
+			}
+			transitionTimer = nil
+			transitionC = nil
+		}
+		if next, ok := transitions.Next(); ok {
+			d := time.Until(next)
+			if d < 0 {
+				d = 0
+			}
+			transitionTimer = time.NewTimer(d)
+			transitionC = transitionTimer.C
+		}
+	}
+	defer func() {
+		if transitionTimer != nil {
+			transitionTimer.Stop()
+		}
+	}()
 	var targets map[int]bool
 	full := true
 	for {
@@ -238,6 +270,12 @@ func main() {
 				}
 				qemuWatcher.Sync(local)
 			}
+			transitions.Update(res.Evaluation.Ownership.Decisions, time.Now())
+			resetTransitionTimer()
+		}
+		if err != nil {
+			transitions.Update(nil, time.Now())
+			resetTransitionTimer()
 		}
 		if *once {
 			return
@@ -251,6 +289,10 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				break waitLoop
+			case <-transitionC:
+				targets = transitions.Targets()
+				full = false
 				break waitLoop
 			case key, ok := <-deb.C():
 				if !ok {

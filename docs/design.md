@@ -385,3 +385,13 @@ The read-only PVE API client was verified against the live GC2 cluster on PVE 9.
 - `pve-routedctl discover` fetched all 42 cluster VMs with `complete=true`, 0 errors; all existing VMs were correctly excluded because their addresses are `/23`, not `/32`.
 - `pve-routedctl vm list` displayed real VM names, nodes, and running states.
 - The temporary user, ACL, and token were removed after the test.
+
+### 12.6 Host FRR and VM FRR eBGP/VIP Verification
+
+An isolated two-FRR test verified the BGP-facing part of the design:
+
+- Host FRR (AS 65101 with `local-as 65200 replace-as`) peered with a VM FRR in a separate network namespace (AS 65300, fixed IP `10.66.100.21/32`, common gateway `10.66.100.1/32`).
+- The session reached `Established`.
+- An unauthorized prefix (`10.66.101.200/32`) was rejected by the per-neighbor prefix-list and did not appear in BGP or FIB.
+- The authorized VIP (`10.66.101.100/32`) was accepted, appeared in host BGP with AS 65300, and installed in the FIB via `10.66.100.21` and `vmbr_bgp`.
+- Reproducible script: `scripts/phase0-ebgp-isolated.sh`.

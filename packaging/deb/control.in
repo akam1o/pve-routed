@@ -1,0 +1,11 @@
+Package: pve-routed
+Version: @VERSION@
+Architecture: @ARCH@
+Section: admin
+Priority: optional
+Maintainer: Akira Kamio <akira.kamio@turing-motors.com>
+Depends: frr, iproute2
+Description: Advertise Proxmox VE VM /32 addresses into an L3-only fabric
+ pve-routed watches QEMU TAP devices and QMP/pidfd events, decides route
+ ownership, and applies interface-scoped static routes and explicit BGP
+ network statements through FRR vtysh.

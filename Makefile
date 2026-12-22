@@ -1,6 +1,6 @@
 BIN_DIR ?= bin
 
-.PHONY: build test vet clean
+.PHONY: build test vet deb clean
 
 build:
 	mkdir -p $(BIN_DIR)
@@ -12,6 +12,9 @@ test:
 
 vet:
 	go vet ./...
+
+deb:
+	bash packaging/deb/build.sh
 
 clean:
 	rm -rf $(BIN_DIR)

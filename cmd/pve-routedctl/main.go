@@ -5,14 +5,17 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"time"
 
 	"github.com/akam1o/pve-routed/internal/config"
 	"github.com/akam1o/pve-routed/internal/controller"
 	"github.com/akam1o/pve-routed/internal/frr"
+	"github.com/akam1o/pve-routed/internal/ownership"
 	"github.com/akam1o/pve-routed/internal/preflight"
 	"github.com/akam1o/pve-routed/internal/proxmox"
 	"github.com/akam1o/pve-routed/internal/snapshot"
+	"github.com/akam1o/pve-routed/internal/state"
 )
 
 const version = "0.1.0-dev"
@@ -34,6 +37,16 @@ func main() {
 		err = cmdPreflight(os.Args[2:])
 	case "snapshot":
 		err = cmdSnapshot(os.Args[2:])
+	case "vm":
+		err = cmdVM(os.Args[2:])
+	case "route":
+		err = cmdRoute(os.Args[2:])
+	case "peer":
+		err = cmdPeer(os.Args[2:])
+	case "explain":
+		err = cmdExplain(os.Args[2:])
+	case "reconcile":
+		err = cmdReconcile(os.Args[2:])
 	case "version":
 		fmt.Println("pve-routedctl", version)
 	case "help", "-h", "--help":
@@ -50,7 +63,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|diff|discover|snapshot|version> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|diff|discover|snapshot|vm|route|peer|explain|reconcile|version> [flags]")
 }
 
 func cmdSnapshot(args []string) error {
@@ -254,6 +267,269 @@ func cmdDiscover(args []string) error {
 	for _, dec := range res.Ownership.Decisions {
 		fmt.Printf("  decision vmid=%d nic=%d ip=%s phase=%s outcome=%s reason=%s\n",
 			dec.VMID, dec.NIC, dec.IP, dec.Phase, dec.Outcome, dec.Reason)
+	}
+	return nil
+}
+
+func loadEval(ctx context.Context, path string) (*config.Config, controller.Discovery, []controller.Drift, controller.ReconcileResult, error) {
+	cfg, err := config.LoadFile(path)
+	if err != nil {
+		return nil, controller.Discovery{}, nil, controller.ReconcileResult{}, err
+	}
+	client, err := proxmox.NewClient(cfg.Proxmox.Endpoint, cfg.Proxmox.TokenFile, cfg.Proxmox.CAFile)
+	if err != nil {
+		return nil, controller.Discovery{}, nil, controller.ReconcileResult{}, err
+	}
+	localNode, err := controller.ResolveLocalNode(cfg)
+	if err != nil {
+		return nil, controller.Discovery{}, nil, controller.ReconcileResult{}, err
+	}
+	d := controller.Discover(ctx, client, cfg, localNode)
+	snapStore := &snapshot.Store{Dir: cfg.State.SharedDir}
+	var drifts []controller.Drift
+	if snapStore.Enabled() {
+		d, drifts, err = controller.ApplySnapshots(cfg, d, snapStore, time.Now(), false)
+		if err != nil {
+			return nil, controller.Discovery{}, nil, controller.ReconcileResult{}, err
+		}
+	}
+	res := controller.Evaluate(cfg, d, nil, time.Now())
+	return cfg, d, drifts, res, nil
+}
+
+func cmdVM(args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("usage: pve-routedctl vm list [flags]")
+	}
+	fs := flag.NewFlagSet("vm list", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, d, drifts, res, err := loadEval(ctx, *path)
+	if err != nil {
+		return err
+	}
+	if !d.Complete {
+		fmt.Fprintf(os.Stderr, "warning: inventory incomplete: %v\n", d.Errors)
+	}
+	for _, vm := range d.VMs {
+		matched := false
+		for _, dec := range res.Ownership.Decisions {
+			if dec.VMID != vm.VMID {
+				continue
+			}
+			matched = true
+			owner := ""
+			if dec.Owner != nil {
+				owner = fmt.Sprintf(" owner=%d/%d", dec.Owner.VMID, dec.Owner.NIC)
+			}
+			fmt.Printf("vmid=%d node=%s name=%s nic=%d ip=%s phase=%s outcome=%s%s reason=%q\n",
+				vm.VMID, vm.Node, vm.Name, dec.NIC, dec.IP, dec.Phase, dec.Outcome, owner, dec.Reason)
+		}
+		if !matched {
+			fmt.Printf("vmid=%d node=%s name=%s status=%s outcome=none\n", vm.VMID, vm.Node, vm.Name, vm.Status)
+		}
+	}
+	for _, e := range d.Excluded {
+		fmt.Printf("excluded vmid=%d nic=%d node=%s reason=%s\n", e.VMID, e.NIC, e.Node, e.Reason)
+	}
+	for _, drift := range drifts {
+		fmt.Printf("drift vmid=%d nic=%d applied_ip=%s config_ip=%s\n", drift.VMID, drift.NIC, drift.AppliedIP, drift.ConfigIP)
+	}
+	return nil
+}
+
+func cmdRoute(args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("usage: pve-routedctl route list [flags]")
+	}
+	fs := flag.NewFlagSet("route list", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, _, _, res, err := loadEval(ctx, *path)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(res.Desired.StaticRoutes))
+	for k := range res.Desired.StaticRoutes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		r := res.Desired.StaticRoutes[k]
+		fmt.Printf("prefix=%s bridge=%s tag=%d\n", r.Prefix, r.Bridge, r.Tag)
+	}
+	return nil
+}
+
+func cmdPeer(args []string) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("usage: pve-routedctl peer list [flags]")
+	}
+	fs := flag.NewFlagSet("peer list", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, _, _, res, err := loadEval(ctx, *path)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(res.Desired.Peers))
+	for k := range res.Desired.Peers {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		p := res.Desired.Peers[k]
+		fmt.Printf("peer=%s vmid=%d nic=%d group=%s max_prefix=%d allowed=%v\n",
+			p.IP, p.VMID, p.NIC, p.PeerGroup, p.MaximumPrefix, p.AllowedPrefixes)
+	}
+	return nil
+}
+
+func cmdExplain(args []string) error {
+	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	vmid := fs.Int("vmid", 0, "VMID to explain")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *vmid <= 0 {
+		return fmt.Errorf("-vmid is required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	_, d, drifts, res, err := loadEval(ctx, *path)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, dec := range res.Ownership.Decisions {
+		if dec.VMID != *vmid {
+			continue
+		}
+		found = true
+		fmt.Printf("vmid=%d nic=%d node=%s bridge=%s ip=%s mac=%s\n", dec.VMID, dec.NIC, dec.Node, dec.Bridge, dec.IP, dec.MAC)
+		fmt.Printf("  phase=%s outcome=%s reason=%q\n", dec.Phase, dec.Outcome, dec.Reason)
+		if dec.Owner != nil {
+			fmt.Printf("  owner=vmid=%d nic=%d node=%s mac=%s\n", dec.Owner.VMID, dec.Owner.NIC, dec.Owner.Node, dec.Owner.MAC)
+		}
+		if r, ok := res.Desired.StaticRoutes[dec.IP.String()]; ok {
+			fmt.Printf("  route=prefix=%s bridge=%s tag=%d\n", r.Prefix, r.Bridge, r.Tag)
+		} else {
+			fmt.Println("  route=none")
+		}
+		if p, ok := res.Desired.Peers[dec.IP.String()]; ok {
+			fmt.Printf("  peer=group=%s max_prefix=%d allowed=%v description=%s\n", p.PeerGroup, p.MaximumPrefix, p.AllowedPrefixes, p.Description)
+		} else {
+			fmt.Println("  peer=none")
+		}
+	}
+	for _, e := range d.Excluded {
+		if e.VMID == *vmid {
+			found = true
+			fmt.Printf("vmid=%d nic=%d excluded=%s\n", e.VMID, e.NIC, e.Reason)
+		}
+	}
+	for _, drift := range drifts {
+		if drift.VMID == *vmid {
+			found = true
+			fmt.Printf("vmid=%d nic=%d drift applied_ip=%s config_ip=%s\n", drift.VMID, drift.NIC, drift.AppliedIP, drift.ConfigIP)
+		}
+	}
+	if !found {
+		return fmt.Errorf("no managed observation for vmid %d", *vmid)
+	}
+	return nil
+}
+
+func cmdReconcile(args []string) error {
+	fs := flag.NewFlagSet("reconcile", flag.ContinueOnError)
+	path := fs.String("config", "/etc/pve-routed/config.yaml", "config file")
+	apply := fs.Bool("apply", false, "apply changes (requires mode: active)")
+	statePath := fs.String("state", "/var/lib/pve-routed/state.json", "local ownership state file")
+	readFRR := fs.Bool("read-frr", false, "read FRR running-config in dry-run mode")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.LoadFile(*path)
+	if err != nil {
+		return err
+	}
+	if *apply && cfg.Mode != "active" {
+		return fmt.Errorf("-apply requires mode: active in config")
+	}
+	if *apply {
+		bridges := make([]string, 0, len(cfg.Networks))
+		for _, n := range cfg.Networks {
+			bridges = append(bridges, n.Bridge)
+		}
+		report, err := preflight.AnalyzeHost(preflight.HostOptions{Bridges: bridges})
+		if err != nil {
+			return err
+		}
+		if !report.OK() {
+			for _, c := range report.Checks {
+				if c.Severity != preflight.SeverityOK {
+					fmt.Printf("[%s] %s: %s\n", c.Severity, c.Name, c.Message)
+				}
+			}
+			return fmt.Errorf("preflight failed")
+		}
+	}
+	client, err := proxmox.NewClient(cfg.Proxmox.Endpoint, cfg.Proxmox.TokenFile, cfg.Proxmox.CAFile)
+	if err != nil {
+		return err
+	}
+	localNode, err := controller.ResolveLocalNode(cfg)
+	if err != nil {
+		return err
+	}
+	var runner frr.Runner
+	if *apply || *readFRR {
+		runner = &frr.VtyshRunner{Path: cfg.FRR.Vtysh, Timeout: cfg.FRR.Timeout.Std()}
+	}
+	previous := map[ownership.RecordKey]ownership.Record{}
+	if *apply {
+		previous, err = state.Load(*statePath)
+		if err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	snapStore := &snapshot.Store{Dir: cfg.State.SharedDir}
+	res, err := controller.RunPass(ctx, cfg, client, runner, localNode, previous, controller.PassOptions{
+		Active: *apply, Now: time.Now(), Snapshots: snapStore,
+	})
+	if err != nil {
+		return err
+	}
+	for _, dec := range res.Evaluation.Ownership.Decisions {
+		fmt.Printf("decision vmid=%d nic=%d ip=%s phase=%s outcome=%s reason=%q\n",
+			dec.VMID, dec.NIC, dec.IP, dec.Phase, dec.Outcome, dec.Reason)
+	}
+	for _, drift := range res.Drift {
+		fmt.Printf("drift vmid=%d nic=%d applied_ip=%s config_ip=%s\n", drift.VMID, drift.NIC, drift.AppliedIP, drift.ConfigIP)
+	}
+	for _, line := range res.Plan.Lines {
+		fmt.Println(line)
+	}
+	fmt.Printf("applied=%v verified=%v skipped=%q\n", res.Applied, res.Verified, res.SkippedReason)
+	if *apply {
+		if err := state.Save(*statePath, res.Evaluation.Ownership.Records); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -1,0 +1,52 @@
+---
+- name: Deploy pve-routed
+  hosts: pve_nodes
+  become: true
+  vars:
+    pve_routed_deb: /tmp/pve-routed_0.1.0-dev_amd64.deb
+    pve_routed_config: "{{ playbook_dir }}/../examples/config.yaml"
+    pve_routed_manage_bridge: false
+    pve_routed_bridge: vmbr_bgp
+    pve_routed_gateway: 10.66.100.1/32
+    pve_routed_gateway_mac: "02:00:00:00:00:01"
+  tasks:
+    - name: Install pve-routed package
+      ansible.builtin.apt:
+        deb: "{{ pve_routed_deb }}"
+        state: present
+
+    - name: Ensure pve-routed config directory exists
+      ansible.builtin.file:
+        path: /etc/pve-routed
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Install pve-routed config
+      ansible.builtin.copy:
+        src: "{{ pve_routed_config }}"
+        dest: /etc/pve-routed/config.yaml
+        owner: root
+        group: root
+        mode: "0640"
+
+    - name: Install persistent bridge config outside the SDN-managed file
+      ansible.builtin.template:
+        src: interfaces-pve-routed.j2
+        dest: "/etc/network/interfaces.d/pve-routed-{{ pve_routed_bridge }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when: pve_routed_manage_bridge | bool
+
+    - name: Validate config
+      ansible.builtin.command:
+        cmd: pve-routedctl validate -config /etc/pve-routed/config.yaml
+      changed_when: false
+
+    - name: Run host preflight checks
+      ansible.builtin.command:
+        cmd: pve-routedctl preflight -config /etc/pve-routed/config.yaml
+      changed_when: false
+      when: pve_routed_manage_bridge | bool

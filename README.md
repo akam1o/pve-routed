@@ -21,12 +21,13 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 - Post-apply FIB (`show ip route ... json`) and BGP (`show bgp ipv4 unicast ... json`) verification
 - Applied-IP snapshots on shared storage with running-IP drift detection
 - Prometheus metrics endpoint (`/metrics`)
-- `pve-routedctl validate|preflight|discover|diff|snapshot|version`
+- CLI: `validate`, `preflight`, `discover`, `diff`, `snapshot`, `vm list`, `route list`, `peer list`, `explain`, `reconcile`
+- systemd unit, deb build script (`make deb`), and Ansible example
 
-Not yet implemented (next steps):
+Remaining before production rollout:
 
-- deb package and Ansible integration
 - real-machine Phase 0 verification of QMP access, Keepalived unicast VRRP, and FRR JSON fixtures
+- multi-node acceptance tests for live migration, HA restart, and FRR reload recovery
 
 ## Development Safety Constraints
 

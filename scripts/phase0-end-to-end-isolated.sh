@@ -104,6 +104,8 @@ class H(http.server.BaseHTTPRequestHandler):
         with open(state_path) as f:
             st = json.load(f)
         path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api2/json"):
+            path = path[len("/api2/json"):]
         if path == "/cluster/resources":
             self.send_json([
                 {"id": "qemu/%d" % v["vmid"], "type": "qemu", "vmid": v["vmid"],

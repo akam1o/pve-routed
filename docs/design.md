@@ -412,6 +412,16 @@ The multi-node simulation test `TestAcceptanceSnapshotDriftAndMigration` verifie
 
 ### 12.9 Debian Package Build Verification
 
-`packaging/deb/build.sh` was run on PVE 9.3.1 with prebuilt Linux amd64 binaries. `dpkg-deb --info` and `dpkg-deb --contents` verified the package metadata, conffile, systemd unit, binaries, and documentation. The temporary build directory was removed afterward. CI additionally builds the package inside Debian 12 (`bookworm`) and Debian 13 (`trixie`) containers, and release binaries are built with `CGO_ENABLED=0`.
+`packaging/deb/build.sh` was run on PVE 9.3.1 with prebuilt Linux amd64 binaries. `dpkg-deb --info` and `dpkg-deb --contents` verified the package metadata, conffile, systemd unit, binaries, and documentation. The temporary build directory was removed afterward. CI additionally builds the package inside a Debian 13 (`trixie`) container, and release binaries are built with `CGO_ENABLED=0`.
 
-PVE version mapping: Proxmox VE 8.x is based on Debian 12 (`bookworm`), and Proxmox VE 9.x is based on Debian 13 (`trixie`). The reference verification environment is PVE 9.3.1 / Debian 13.8 / FRR 10.6.1. PVE 8 package building is covered by CI, but the older FRR version shipped with PVE 8 still needs syntax and JSON fixture verification on a PVE 8 test node.
+Supported platform: Proxmox VE 9.x, based on Debian 13 (`trixie`). The reference verification environment is PVE 9.3.1 / Debian 13.8 / FRR 10.6.1. Proxmox VE 8.x / Debian 12 (`bookworm`) is out of scope.
+
+### 12.10 Resident Daemon Event Loop Verification
+
+The resident `pve-routed` daemon (not `-once`) was verified in an isolated namespace with real FRR 10.6.1 and a fake PVE API. The inventory and full intervals were set to 1 hour so convergence had to come from the event path:
+
+- Initial stopped VM: no route.
+- API state changed to running and `tap201i0` created: LinkWatcher event -> debounce -> reconcile -> route installed.
+- API state changed to stopped and `tap201i0` deleted: LinkWatcher delete event -> immediate reconcile -> route withdrawn.
+- Daemon log recorded both `advertise` and `withdraw` decisions.
+- Reproducible script: `scripts/phase0-daemon-isolated.sh`.

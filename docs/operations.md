@@ -2,8 +2,8 @@
 
 ## Supported Proxmox Versions
 
-- Proxmox VE 8.x uses Debian 12 (`bookworm`). Package building is covered by CI; verify the older FRR version on a PVE 8 test node before production.
-- Proxmox VE 9.x uses Debian 13 (`trixie`). Verified on PVE 9.3.1 / Debian 13.8 / FRR 10.6.1.
+- Proxmox VE 9.x, based on Debian 13 (`trixie`). Verified on PVE 9.3.1 / Debian 13.8 / FRR 10.6.1.
+- Proxmox VE 8.x / Debian 12 (`bookworm`) is not supported.
 
 ## Safety Rules
 
@@ -36,6 +36,7 @@ sudo scripts/phase0-ebgp-isolated.sh
 sudo scripts/phase0-ifupdown2-isolated.sh
 sudo scripts/phase0-vrrp-isolated.sh
 sudo PVE_ROUTED_BIN=/path/to/pve-routed scripts/phase0-end-to-end-isolated.sh
+sudo PVE_ROUTED_BIN=/path/to/pve-routed scripts/phase0-daemon-isolated.sh
 sudo PVE_ROUTED_CTL_BIN=/path/to/pve-routedctl scripts/phase0-linkwatcher-isolated.sh
 ```
 

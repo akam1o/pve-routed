@@ -26,11 +26,7 @@ jobs:
 
   debian-package:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        distro: [bookworm, trixie]
-    container: debian:${{ matrix.distro }}
+    container: debian:trixie
     steps:
       - name: Install build dependencies
         run: |

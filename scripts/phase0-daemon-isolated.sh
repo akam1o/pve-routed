@@ -35,6 +35,7 @@ cleanup() {
   fi
   [ -n "${DPID:-}" ] && kill "$DPID" 2>/dev/null
   [ -n "${SPID:-}" ] && kill "$SPID" 2>/dev/null
+  [ -n "${SLEEP_PID:-}" ] && kill "$SLEEP_PID" 2>/dev/null
   ip link del tap201i0 >/dev/null 2>&1
   /usr/lib/frr/frrinit.sh stop >/dev/null 2>&1
   ip link del vmbr_bgp >/dev/null 2>&1
@@ -135,7 +136,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return
             if kind == "status":
                 self.send_json({"vmid": vmid, "status": vm["status"], "qmpstatus": vm["qmpstatus"],
-                                "pid": 0, "uptime": 100, "lock": ""})
+                                "pid": vm.get("pid", 0), "uptime": 100, "lock": ""})
                 return
         self.send_json({"error": "not found"}, 404)
 http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
@@ -216,6 +217,18 @@ for i in $(seq 1 20); do
 done
 vtysh -c 'show ip route 10.66.100.21/32 json' | grep -q '"interfaceName":"vmbr_bgp"'
 
+# SIGHUP reload: invalid config is rejected, valid config is accepted.
+cp "$TMP/config.yaml" "$TMP/config.good"
+echo "unknown_key: true" >> "$TMP/config.yaml"
+kill -HUP "$DPID"
+sleep 0.5
+grep -q '"config reload failed' "$TMP/daemon.log"
+vtysh -c 'show ip route 10.66.100.21/32 json' | grep -q '"interfaceName":"vmbr_bgp"'
+cp "$TMP/config.good" "$TMP/config.yaml"
+kill -HUP "$DPID"
+sleep 0.5
+grep -q '"config reloaded"' "$TMP/daemon.log"
+
 # Simulate VM stop: update API and delete TAP.
 cat > "$TMP/vmstate.json" <<'EOF'
 {"vms":[{"vmid":201,"node":"n1","status":"stopped","qmpstatus":"stopped",
@@ -230,6 +243,41 @@ for i in $(seq 1 20); do
 done
 route_after="$(vtysh -c 'show ip route 10.66.100.21/32 json' | tr -d '[:space:]')"
 [ "$route_after" = "{}" ]
+
+# pidfd path: start a process as the VM PID, advertise, then stop the API
+# state without touching the TAP and kill the process. Convergence must come
+# from the process-exit event.
+sleep 60 &
+SLEEP_PID=$!
+cat > "$TMP/vmstate.json" <<EOF
+{"vms":[{"vmid":201,"node":"n1","status":"running","qmpstatus":"running","pid":$SLEEP_PID,
+"net0":"virtio=BC:24:11:AA:CC:01,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.21/32,gw=10.66.100.1","tags":"bgp-peer","digest":"d1"}]}
+EOF
+ip link add tap201i0 type veth peer name tap201i0p
+ip link set tap201i0 up
+ip link set tap201i0p up
+for i in $(seq 1 20); do
+  if vtysh -c 'show ip route 10.66.100.21/32 json' | grep -q '"interfaceName":"vmbr_bgp"'; then
+    break
+  fi
+  sleep 0.25
+done
+vtysh -c 'show ip route 10.66.100.21/32 json' | grep -q '"interfaceName":"vmbr_bgp"'
+sleep 0.5
+cat > "$TMP/vmstate.json" <<EOF
+{"vms":[{"vmid":201,"node":"n1","status":"stopped","qmpstatus":"stopped","pid":$SLEEP_PID,
+"net0":"virtio=BC:24:11:AA:CC:01,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.21/32,gw=10.66.100.1","tags":"bgp-peer","digest":"d1"}]}
+EOF
+kill "$SLEEP_PID" 2>/dev/null || true
+wait "$SLEEP_PID" 2>/dev/null || true
+for i in $(seq 1 20); do
+  if [ "$(vtysh -c 'show ip route 10.66.100.21/32 json' | tr -d '[:space:]')" = "{}" ]; then
+    break
+  fi
+  sleep 0.25
+done
+route_pidfd="$(vtysh -c 'show ip route 10.66.100.21/32 json' | tr -d '[:space:]')"
+[ "$route_pidfd" = "{}" ]
 
 grep -q '"outcome":"advertise"' "$TMP/daemon.log"
 grep -q '"outcome":"withdraw"' "$TMP/daemon.log"

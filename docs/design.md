@@ -424,4 +424,6 @@ The resident `pve-routed` daemon (not `-once`) was verified in an isolated names
 - API state changed to running and `tap201i0` created: LinkWatcher event -> debounce -> reconcile -> route installed.
 - API state changed to stopped and `tap201i0` deleted: LinkWatcher delete event -> immediate reconcile -> route withdrawn.
 - Daemon log recorded both `advertise` and `withdraw` decisions.
+- SIGHUP with an invalid config was rejected while keeping the existing route; a valid config reload succeeded.
+- pidfd path: a live process was used as the VM PID, then the API state changed to stopped without deleting the TAP; killing the process triggered an immediate withdrawal via the process-exit event.
 - Reproducible script: `scripts/phase0-daemon-isolated.sh`.

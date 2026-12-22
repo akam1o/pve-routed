@@ -1,7 +1,9 @@
 auto {{ pve_routed_bridge }}
-iface {{ pve_routed_bridge }} inet static
+iface {{ pve_routed_bridge }} inet {{ 'static' if pve_routed_gateway | length > 0 else 'manual' }}
+{% if pve_routed_gateway | length > 0 %}
     address {{ pve_routed_gateway_cidr }}
     hwaddress {{ pve_routed_gateway_mac }}
+{% endif %}
     bridge_ports none
     bridge_stp off
     bridge_fd 0

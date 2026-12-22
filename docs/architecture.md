@@ -34,7 +34,7 @@ The implementation targets **Proxmox VE 9.x / Debian 13 (`trixie`)** and Linux `
 | VIP | Keepalived and FRR in the VM | e.g. `10.66.101.100/32` |
 | Peer authorization and VIP allowlist | Administrator | Per VMID and NIC |
 
-Each host has an isolated `vmbr_bgp` with no physical ports and no cross-host L2 connection. VMs ARP for the common gateway; the host routes at L3. The gateway IP and MAC are identical on every host so guest ARP entries remain valid after live migration.
+Each host has an isolated `vmbr_bgp` with no physical ports and no cross-host L2 connection. VMs ARP for the common gateway; the host routes at L3. The gateway IP and MAC are identical on every host so guest ARP entries remain valid after live migration. A bridge can carry multiple fixed pools (`fixed_pools`, e.g. mixed `/24` and `/23`); the gateway is optional for gateway-less `/32` networks, and VM `ipconfigN` may omit `gw`.
 
 Host responsibilities configured outside the daemon:
 

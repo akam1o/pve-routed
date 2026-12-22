@@ -97,6 +97,7 @@ type NetworkConfig struct {
 	Bridge             string     `yaml:"bridge"`
 	Gateway            string     `yaml:"gateway"`
 	FixedPool          string     `yaml:"fixed_pool"`
+	FixedPools         []string   `yaml:"fixed_pools"`
 	ExcludedAddresses  []string   `yaml:"excluded_addresses"`
 	SourceAcceptRanges []string   `yaml:"source_accept_ranges"`
 	BGP                *BGPConfig `yaml:"bgp"`
@@ -125,10 +126,25 @@ type MetricsConfig struct {
 type CompiledNetwork struct {
 	Config       NetworkConfig
 	Gateway      netip.Addr
-	FixedPool    netip.Prefix
+	FixedPools   []netip.Prefix
 	Excluded     map[netip.Addr]bool
 	AcceptRanges []netip.Prefix
 	BGP          *CompiledBGP
+}
+
+// ContainsFixedIP reports whether addr belongs to any configured fixed pool.
+func (n *CompiledNetwork) ContainsFixedIP(addr netip.Addr) bool {
+	for _, p := range n.FixedPools {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsExcluded reports whether addr is reserved in any fixed pool.
+func (n *CompiledNetwork) IsExcluded(addr netip.Addr) bool {
+	return n.Excluded[addr]
 }
 
 type CompiledBGP struct {
@@ -380,27 +396,63 @@ func (c *Config) Validate() error {
 			add("%s.bridge %q is duplicated", prefix, nc.Bridge)
 			continue
 		}
-		gateway, ok := parseIPv4(prefix+".gateway", nc.Gateway, add)
-		if !ok {
-			continue
-		}
-		pool, ok := parseIPv4Prefix(prefix+".fixed_pool", nc.FixedPool, add)
-		if !ok {
-			continue
-		}
-		if pool.Bits() > 30 {
-			add("%s.fixed_pool %s is too small for a VM pool", prefix, pool)
-		}
-		for _, p := range poolSeen {
-			if p.Overlaps(pool) {
-				add("%s.fixed_pool %s overlaps %s", prefix, pool, p)
+		var gateway netip.Addr
+		if strings.TrimSpace(nc.Gateway) != "" {
+			var ok bool
+			gateway, ok = parseIPv4(prefix+".gateway", nc.Gateway, add)
+			if !ok {
+				continue
 			}
 		}
-		poolSeen = append(poolSeen, pool)
-		if prev, ok := gatewaySeen[gateway]; ok {
-			add("%s.gateway %s is already used by %s", prefix, gateway, prev)
-		} else {
-			gatewaySeen[gateway] = nc.Bridge
+		if strings.TrimSpace(nc.FixedPool) != "" && len(nc.FixedPools) > 0 {
+			add("%s: specify either fixed_pool or fixed_pools, not both", prefix)
+			continue
+		}
+		rawPools := nc.FixedPools
+		usingList := len(nc.FixedPools) > 0
+		if !usingList {
+			if strings.TrimSpace(nc.FixedPool) == "" {
+				add("%s.fixed_pool or fixed_pools is required", prefix)
+				continue
+			}
+			rawPools = []string{nc.FixedPool}
+		}
+		var pools []netip.Prefix
+		localSeen := map[netip.Prefix]bool{}
+		for j, raw := range rawPools {
+			field := prefix + ".fixed_pool"
+			if usingList {
+				field = fmt.Sprintf("%s.fixed_pools[%d]", prefix, j)
+			}
+			pool, ok := parseIPv4Prefix(field, raw, add)
+			if !ok {
+				continue
+			}
+			if localSeen[pool] {
+				add("%s %s is duplicated", field, pool)
+				continue
+			}
+			localSeen[pool] = true
+			if pool.Bits() > 30 {
+				add("%s %s is too small for a VM pool", field, pool)
+			}
+			for _, p := range poolSeen {
+				if p.Overlaps(pool) {
+					add("%s %s overlaps %s", field, pool, p)
+				}
+			}
+			poolSeen = append(poolSeen, pool)
+			pools = append(pools, pool)
+		}
+		if len(pools) == 0 {
+			continue
+		}
+		if gateway.IsValid() {
+			if prev, ok := gatewaySeen[gateway]; ok {
+				add("%s.gateway %s is already used by %s", prefix, gateway, prev)
+			} else {
+				gatewaySeen[gateway] = nc.Bridge
+			}
 		}
 
 		excluded := map[netip.Addr]bool{}
@@ -409,23 +461,32 @@ func (c *Config) Validate() error {
 			if !ok {
 				continue
 			}
-			if !pool.Contains(addr) && addr != gateway {
-				add("%s.excluded_addresses[%d] %s is outside fixed_pool %s", prefix, j, addr, pool)
+			inPool := false
+			for _, p := range pools {
+				if p.Contains(addr) {
+					inPool = true
+					break
+				}
+			}
+			if !inPool && (!gateway.IsValid() || addr != gateway) {
+				add("%s.excluded_addresses[%d] %s is outside fixed pools", prefix, j, addr)
 			}
 			excluded[addr] = true
 		}
-		if !excluded[gateway] {
+		if gateway.IsValid() && !excluded[gateway] {
 			excluded[gateway] = true
 		}
 		// Network and broadcast addresses are never assignable.
-		excluded[pool.Addr()] = true
-		excluded[lastAddr(pool)] = true
+		for _, p := range pools {
+			excluded[p.Addr()] = true
+			excluded[lastAddr(p)] = true
+		}
 
 		cn := &CompiledNetwork{
-			Config:    *nc,
-			Gateway:   gateway,
-			FixedPool: pool,
-			Excluded:  excluded,
+			Config:     *nc,
+			Gateway:    gateway,
+			FixedPools: pools,
+			Excluded:   excluded,
 		}
 
 		var vipPool netip.Prefix
@@ -450,8 +511,10 @@ func (c *Config) Validate() error {
 			}
 			vp, ok := parseIPv4Prefix(bprefix+".vip_pool", b.VIPPool, add)
 			if ok {
-				if vp.Overlaps(pool) {
-					add("%s.vip_pool %s overlaps fixed_pool %s", bprefix, vp, pool)
+				for _, pool := range pools {
+					if vp.Overlaps(pool) {
+						add("%s.vip_pool %s overlaps fixed pool %s", bprefix, vp, pool)
+					}
 				}
 				cn.BGP = &CompiledBGP{Config: *b, VIPPool: vp}
 				vipPool = vp
@@ -460,7 +523,7 @@ func (c *Config) Validate() error {
 		}
 
 		if len(nc.SourceAcceptRanges) == 0 {
-			cn.AcceptRanges = []netip.Prefix{pool}
+			cn.AcceptRanges = append(cn.AcceptRanges, pools...)
 			if hasVIP {
 				cn.AcceptRanges = append(cn.AcceptRanges, vipPool)
 			}
@@ -478,8 +541,10 @@ func (c *Config) Validate() error {
 				seenRanges[p] = true
 				cn.AcceptRanges = append(cn.AcceptRanges, p)
 			}
-			if !prefixContainedInAny(pool, cn.AcceptRanges) {
-				add("%s.source_accept_ranges must contain fixed_pool %s", prefix, pool)
+			for _, pool := range pools {
+				if !prefixContainedInAny(pool, cn.AcceptRanges) {
+					add("%s.source_accept_ranges must contain fixed pool %s", prefix, pool)
+				}
 			}
 			if hasVIP && !prefixContainedInAny(vipPool, cn.AcceptRanges) {
 				add("%s.source_accept_ranges must contain bgp.vip_pool %s", prefix, vipPool)

@@ -12,7 +12,9 @@ router bgp {{ pve_routed_frr_asn }}
  neighbor PVE-VM peer-group
  neighbor PVE-VM remote-as {{ pve_routed_frr_remote_as }}
  neighbor PVE-VM local-as {{ pve_routed_frr_local_as }} no-prepend replace-as
- neighbor PVE-VM update-source {{ pve_routed_gateway }}
+{% if pve_routed_frr_update_source | length > 0 %}
+ neighbor PVE-VM update-source {{ pve_routed_frr_update_source }}
+{% endif %}
  neighbor PVE-VM disable-connected-check
  address-family ipv4 unicast
   network {{ pve_routed_frr_representative_ip }}/32

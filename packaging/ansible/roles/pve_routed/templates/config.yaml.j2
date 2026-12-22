@@ -1,0 +1,35 @@
+mode: {{ pve_routed_mode }}
+frr:
+  asn: {{ pve_routed_frr_asn }}
+networks:
+  - bridge: {{ pve_routed_bridge }}
+{% if pve_routed_gateway | length > 0 %}
+    gateway: {{ pve_routed_gateway }}
+{% endif %}
+    fixed_pools:
+{% for pool in pve_routed_fixed_pools %}
+      - {{ pool }}
+{% endfor %}
+{% if pve_routed_bgp_enabled %}
+    bgp:
+      tag: {{ pve_routed_bgp_tag }}
+      peer_group: {{ pve_routed_bgp_peer_group }}
+      local_as: {{ pve_routed_bgp_local_as }}
+      remote_as: {{ pve_routed_bgp_remote_as }}
+      vip_pool: {{ pve_routed_bgp_vip_pool }}
+{% endif %}
+{% if pve_routed_bgp_peers | length > 0 %}
+bgp_peers:
+{% for peer in pve_routed_bgp_peers %}
+  - vmid: {{ peer.vmid }}
+    nic: {{ peer.nic }}
+    allowed_prefixes: [{{ peer.allowed_prefixes | join(', ') }}]
+{% if peer.maximum_prefix is defined %}
+    maximum_prefix: {{ peer.maximum_prefix }}
+{% endif %}
+{% endfor %}
+{% endif %}
+{% if pve_routed_metrics_listen | length > 0 %}
+metrics:
+  listen: {{ pve_routed_metrics_listen }}
+{% endif %}

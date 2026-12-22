@@ -5,9 +5,13 @@
   roles:
     - role: pve_routed
       vars:
-        pve_routed_deb: /tmp/pve-routed_0.1.0-dev_amd64.deb
-        pve_routed_config_src: "{{ playbook_dir }}/../examples/config.yaml"
-        pve_routed_manage_bridge: false
-        pve_routed_manage_frr_local: false
-        pve_routed_manage_sysctl: false
+        pve_routed_deb: /tmp/pve-routed_0.1.0_amd64.deb
+        pve_routed_frr_asn: 65101
+        pve_routed_fixed_pools:
+          - 10.66.100.0/24
+          - 10.66.102.0/23
+        pve_routed_manage_bridge: true
+        pve_routed_manage_frr_local: true
+        pve_routed_frr_config_path: /etc/frr/frr.conf
+        pve_routed_manage_sysctl: true
         pve_routed_start_service: false

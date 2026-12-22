@@ -167,8 +167,12 @@ func cmdValidate(args []string) error {
 	fmt.Printf("config ok: mode=%s networks=%d bgp_peers=%d static_tag=%d\n",
 		cfg.Mode, len(cfg.Networks), len(cfg.BGPPeers), cfg.FRR.StaticTag)
 	for _, n := range cfg.CompiledNetworks() {
-		fmt.Printf("  bridge=%s gateway=%s fixed_pool=%s accept_ranges=%v\n",
-			n.Config.Bridge, n.Gateway, n.FixedPool, n.AcceptRanges)
+		gateway := "none"
+		if n.Gateway.IsValid() {
+			gateway = n.Gateway.String()
+		}
+		fmt.Printf("  bridge=%s gateway=%s fixed_pools=%v accept_ranges=%v\n",
+			n.Config.Bridge, gateway, n.FixedPools, n.AcceptRanges)
 	}
 	return nil
 }

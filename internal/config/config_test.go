@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,84 @@ networks:
 	}
 }
 
+func TestNetworkWithoutGateway(t *testing.T) {
+	cfg, err := Load([]byte(`
+frr:
+  asn: 65101
+networks:
+  - bridge: vmbr_bgp
+    fixed_pool: 10.66.100.0/24
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	n, ok := cfg.Network("vmbr_bgp")
+	if !ok {
+		t.Fatal("network not compiled")
+	}
+	if n.Gateway.IsValid() {
+		t.Fatalf("gateway should be unset: %s", n.Gateway)
+	}
+	if len(n.FixedPools) != 1 {
+		t.Fatalf("fixed pools = %v", n.FixedPools)
+	}
+	if n.Excluded[n.FixedPools[0].Addr()] != true || n.Excluded[lastAddr(n.FixedPools[0])] != true {
+		t.Fatal("network/broadcast should still be excluded")
+	}
+}
+
+func TestMultipleFixedPools(t *testing.T) {
+	cfg, err := Load([]byte(`
+frr:
+  asn: 65101
+networks:
+  - bridge: vmbr_bgp
+    gateway: 10.66.100.1
+    fixed_pools:
+      - 10.66.100.0/24
+      - 10.66.102.0/23
+    bgp:
+      tag: bgp-peer
+      peer_group: PVE-VM
+      local_as: 65200
+      remote_as: 65300
+      vip_pool: 10.66.101.0/24
+`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	n, _ := cfg.Network("vmbr_bgp")
+	if len(n.FixedPools) != 2 {
+		t.Fatalf("pools = %v", n.FixedPools)
+	}
+	for _, raw := range []string{"10.66.100.11", "10.66.102.11", "10.66.103.254"} {
+		if !n.ContainsFixedIP(netip.MustParseAddr(raw)) {
+			t.Fatalf("%s should be in fixed pools", raw)
+		}
+	}
+	if n.ContainsFixedIP(netip.MustParseAddr("10.66.104.1")) {
+		t.Fatal("10.66.104.1 should not be in fixed pools")
+	}
+	if len(n.AcceptRanges) != 3 {
+		t.Fatalf("default accept ranges = %v", n.AcceptRanges)
+	}
+}
+
+func TestRejectOverlappingFixedPools(t *testing.T) {
+	_, err := Load([]byte(`
+frr:
+  asn: 65101
+networks:
+  - bridge: vmbr_bgp
+    fixed_pools:
+      - 10.66.100.0/24
+      - 10.66.100.0/23
+`))
+	if err == nil || !strings.Contains(err.Error(), "overlaps") {
+		t.Fatalf("expected overlap error, got %v", err)
+	}
+}
+
 func TestMetricsCanBeDisabled(t *testing.T) {
 	cfg, err := Load([]byte(`
 metrics:
@@ -180,7 +259,7 @@ func TestRejectDuplicateKey(t *testing.T) {
 func TestRejectAcceptRangeMissingPool(t *testing.T) {
 	bad := strings.Replace(sampleConfig, "      - 10.66.100.0/24\n      - 10.66.101.0/24", "      - 10.66.101.0/24", 1)
 	_, err := Load([]byte(bad))
-	if err == nil || !strings.Contains(err.Error(), "must contain fixed_pool") {
+	if err == nil || !strings.Contains(err.Error(), "must contain fixed pool") {
 		t.Fatalf("expected accept range error, got %v", err)
 	}
 }

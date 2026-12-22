@@ -261,13 +261,13 @@ func validateNIC(cfg *config.Config, nic model.NIC) string {
 	if !ok {
 		return "bridge not managed"
 	}
-	if !netCfg.FixedPool.Contains(nic.IP.IP) {
-		return "fixed ip outside fixed_pool"
+	if !netCfg.ContainsFixedIP(nic.IP.IP) {
+		return "fixed ip outside fixed pools"
 	}
-	if netCfg.Excluded[nic.IP.IP] {
+	if netCfg.IsExcluded(nic.IP.IP) {
 		return "fixed ip is excluded/reserved"
 	}
-	if nic.IP.HasGW && nic.IP.Gateway != netCfg.Gateway {
+	if nic.IP.HasGW && netCfg.Gateway.IsValid() && nic.IP.Gateway != netCfg.Gateway {
 		return fmt.Sprintf("gateway %s does not match %s", nic.IP.Gateway, netCfg.Gateway)
 	}
 	return ""

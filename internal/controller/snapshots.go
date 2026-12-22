@@ -51,7 +51,7 @@ func ApplySnapshots(cfg *config.Config, d Discovery, store *snapshot.Store, now 
 			continue
 		}
 		valid := rec.Bridge == o.Bridge && rec.MAC == o.MAC && rec.IP.IsValid() &&
-			netCfg.FixedPool.Contains(rec.IP) && !netCfg.Excluded[rec.IP]
+			netCfg.ContainsFixedIP(rec.IP) && !netCfg.IsExcluded(rec.IP)
 		if !valid {
 			continue
 		}

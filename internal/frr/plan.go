@@ -159,7 +159,7 @@ func isManagedFixedPrefix(cfg *config.Config, p netip.Prefix) bool {
 		return false
 	}
 	for _, n := range cfg.CompiledNetworks() {
-		if n.FixedPool.Contains(p.Addr()) && !n.Excluded[p.Addr()] {
+		if n.ContainsFixedIP(p.Addr()) && !n.IsExcluded(p.Addr()) {
 			return true
 		}
 	}

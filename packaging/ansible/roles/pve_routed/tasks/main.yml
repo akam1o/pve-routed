@@ -13,13 +13,24 @@
     group: root
     mode: "0750"
 
-- name: Install pve-routed config
+- name: Install pve-routed config from file
   ansible.builtin.copy:
     src: "{{ pve_routed_config_src }}"
     dest: /etc/pve-routed/config.yaml
     owner: root
     group: root
     mode: "0640"
+  when: pve_routed_config_src | length > 0
+  notify: Restart pve-routed
+
+- name: Render minimal pve-routed config from variables
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/pve-routed/config.yaml
+    owner: root
+    group: root
+    mode: "0640"
+  when: pve_routed_config_src | length == 0
   notify: Restart pve-routed
 
 - name: Install persistent bridge config outside the SDN-managed file

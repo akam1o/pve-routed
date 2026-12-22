@@ -1,16 +1,36 @@
 # Ansible role
 
-`roles/pve_routed` installs the package, places `/etc/pve-routed/config.yaml`,
-and optionally manages the persistent bridge, the SDN-safe
-`/etc/frr/frr.conf.local` base config, and host sysctls.
+`roles/pve_routed` installs the package (when `pve_routed_deb` is set), writes
+`/etc/pve-routed/config.yaml`, and optionally manages the persistent bridge,
+FRR base config, and host sysctls.
 
-The playbook does not reboot nodes or reload networking. FRR reload and
-`ifreload` must be planned in a maintenance window.
+The role can render a minimal config from variables when
+`pve_routed_config_src` is empty. At minimum set `pve_routed_frr_asn` and
+`pve_routed_fixed_pools` (or `pve_routed_config_src`). Example:
+
+```yaml
+- hosts: pve_nodes
+  become: true
+  roles:
+    - role: pve_routed
+      vars:
+        pve_routed_deb: /tmp/pve-routed_0.1.0_amd64.deb
+        pve_routed_frr_asn: 65101
+        pve_routed_fixed_pools:
+          - 10.66.100.0/24
+          - 10.66.102.0/23
+        pve_routed_manage_bridge: true
+```
 
 Key variables (see `roles/pve_routed/defaults/main.yml`):
 
-- `pve_routed_deb`: path to the built `.deb`
-- `pve_routed_config_src`: local config file to copy
+- `pve_routed_deb`: path to the built `.deb`; empty skips package installation
+- `pve_routed_config_src`: local config file to copy; empty renders `config.yaml.j2`
+- `pve_routed_mode`: `dry-run` or `active`
+- `pve_routed_bridge`: bridge name, default `vmbr_bgp`
+- `pve_routed_gateway`: common gateway IP; set to `""` for a gateway-less bridge
+- `pve_routed_fixed_pools`: list of fixed pools on the bridge (multiple `/24`, `/23`, etc.)
+- `pve_routed_bgp_enabled`, `pve_routed_bgp_*`, `pve_routed_bgp_peers`: BGP config for generated config
 - `pve_routed_manage_bridge`: write `/etc/network/interfaces.d/pve-routed-<bridge>`
 - `pve_routed_manage_frr_local`: write the FRR base config
 - `pve_routed_frr_config_path`: target path, default `/etc/frr/frr.conf.local` (SDN-safe); use `/etc/frr/frr.conf` only when PVE SDN FRR is not managing FRR
@@ -18,6 +38,9 @@ Key variables (see `roles/pve_routed/defaults/main.yml`):
 - `pve_routed_start_service`: enable and start `pve-routed`
 - `pve_routed_reload_frr`: allow the FRR reload handler (default false)
 - `pve_routed_frr_extra_config`: environment-specific leaf/BGP configuration
+
+The playbook does not reboot nodes or reload networking. FRR reload and
+`ifreload` must be planned in a maintenance window.
 
 Before enabling `pve_routed_manage_bridge`:
 
@@ -28,6 +51,3 @@ Before enabling `pve_routed_manage_bridge`:
   `/etc/frr/frr.conf.local`.
 - Run `pve-routedctl preflight` on each node.
 - Start with `mode: dry-run` and review `pve-routedctl discover` / `diff`.
-
-Reloading networking or FRR on a live node can interrupt running VMs. Verify
-`ifreload` behavior in a test environment first.

@@ -21,13 +21,18 @@ frr:
 
 networks:
   - bridge: vmbr_bgp
+    # Optional; omit for gateway-less /32 networks.
     gateway: 10.66.100.1
-    fixed_pool: 10.66.100.0/24
-    # Optional; gateway, network, and broadcast are excluded automatically.
+    # Multiple pools (/24, /23, etc.) can be mixed on the same bridge.
+    fixed_pools:
+      - 10.66.100.0/24
+      - 10.66.102.0/23
+    # Optional; gateway and each pool's network/broadcast are excluded automatically.
     excluded_addresses: [10.66.100.0, 10.66.100.1, 10.66.100.255]
-    # Optional; defaults to fixed_pool + bgp.vip_pool.
+    # Optional; defaults to all fixed_pools + bgp.vip_pool.
     source_accept_ranges:
       - 10.66.100.0/24
+      - 10.66.102.0/23
       - 10.66.101.0/24
     bgp:
       tag: bgp-peer

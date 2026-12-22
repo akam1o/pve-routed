@@ -95,8 +95,10 @@ frr:
 
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1
-    fixed_pool: 10.66.100.0/24
+    gateway: 10.66.100.1   # optional; omit for gateway-less /32 use
+    fixed_pools:
+      - 10.66.100.0/24
+      - 10.66.102.0/23
     bgp:
       tag: bgp-peer
       peer_group: PVE-VM
@@ -110,6 +112,8 @@ bgp_peers:
     allowed_prefixes: [10.66.101.100/32]
 ```
 
+Multiple fixed pools can be mixed on the same bridge via `fixed_pools` (the legacy single `fixed_pool` is also accepted). Each pool automatically excludes its network and broadcast addresses; the gateway is excluded when configured.
+
 Defaults applied automatically:
 
 - `mode`: `dry-run`
@@ -120,7 +124,7 @@ Defaults applied automatically:
 - `metrics`: `127.0.0.1:9810` (set `listen: off` to disable)
 - `source_guard`: disabled, `/usr/sbin/nft`, timeout 3s
 - `excluded_addresses`: gateway, network, and broadcast are excluded automatically
-- `source_accept_ranges`: defaults to `fixed_pool` plus `bgp.vip_pool`
+- `source_accept_ranges`: defaults to all `fixed_pools` plus `bgp.vip_pool`
 - `bgp_peers[].maximum_prefix`: defaults to the number of allowed prefixes
 
 See [examples/config.yaml](examples/config.yaml) for the annotated example.

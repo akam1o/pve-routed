@@ -27,7 +27,10 @@ On a test node where `frr.service` is inactive, run the isolated Phase 0 check. 
 
 ```bash
 sudo scripts/phase0-frr-isolated.sh
+sudo scripts/phase0-vrrp-isolated.sh
 ```
+
+The VRRP script downloads keepalived/libnl to a temporary directory, creates a temporary `/etc/keepalived` config-options file only if needed, and removes it on exit. It requires `apt-get download` network access.
 
 ## Rollout
 

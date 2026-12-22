@@ -28,7 +28,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 
 Remaining before production rollout:
 
-- Keepalived unicast VRRP verification and guest Cloud-Init `/32` on-link verification on test VMs
+- guest-level Cloud-Init `/32` on-link verification for Debian/ifupdown2 images
 - multi-node acceptance tests for live migration, HA restart, and FRR reload recovery
 
 ## Development Safety Constraints

@@ -361,3 +361,9 @@ The base and dynamic FRR configuration was applied in an isolated mount and netw
 - `show bgp ipv4 unicast 10.66.100.21/32 json` returns `paths` with `valid: true`, `local: true`, and a `bestpath` object. After removal, a transient path with `valid: false` and `removed: true` can appear before the object becomes `{}`.
 - Removal with `no neighbor`, `no network`, `no route-map`, `no ip prefix-list`, and `no ip route ... tag ...` removes the running config immediately, while FIB/BGP operational state converges asynchronously. pve-routed therefore retries operational verification for up to 3 seconds after apply.
 - Real FRR 10.6.1 running-config output is captured in `internal/frr/testdata/running-config.txt` as a regression fixture.
+
+### 12.3 Phase 0 Verification: Cloud-Init and Keepalived VRRP
+
+- Cloud-Init 25.1.4 `devel net-convert` with a `/32` static address and gateway produces `GatewayOnLink=yes` for systemd-networkd. The ENI renderer emits `address 10.66.100.11/32` and `gateway 10.66.100.1` without an explicit on-link route, so Debian/ifupdown2 guests still need guest-level verification (or an explicit on-link route snippet).
+- Keepalived 2.3.3 unicast VRRP was verified in an isolated four-namespace L3 topology: two VMs with `/32` addresses, common gateway `10.66.100.1/32`, and separate host namespaces. VRRP protocol 112 worked over L3; VIP `10.66.101.100/32` was initially held by the MASTER and moved to the BACKUP after stopping the MASTER. The reproducible script is `scripts/phase0-vrrp-isolated.sh`.
+- The VRRP test also confirmed that keepalived uses `/run/vrrp.pid`; separate instances on the same host require separate mount/runtime directories. In production each VM has its own guest root, so this only affects test isolation.

@@ -56,3 +56,8 @@ state:
   # Shared directory readable by all nodes for applied-IP snapshots.
   # Leave empty to disable snapshots.
   # shared_dir: /mnt/shared/pve-routed
+source_guard:
+  # Apply the generated nftables table on active nodes.
+  enabled: false
+  # nft: /usr/sbin/nft
+  timeout: 3s

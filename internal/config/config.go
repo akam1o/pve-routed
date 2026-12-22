@@ -34,16 +34,23 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 func (d Duration) Std() time.Duration { return time.Duration(d) }
 
 type Config struct {
-	Mode      string          `yaml:"mode"`
-	Proxmox   ProxmoxConfig   `yaml:"proxmox"`
-	Events    EventsConfig    `yaml:"events"`
-	Reconcile ReconcileConfig `yaml:"reconcile"`
-	FRR       FRRConfig       `yaml:"frr"`
-	Networks  []NetworkConfig `yaml:"networks"`
-	BGPPeers  []BGPPeerConfig `yaml:"bgp_peers"`
-	Metrics   MetricsConfig   `yaml:"metrics"`
-	State     StateConfig     `yaml:"state"`
-	compiled  compiledConfig
+	Mode        string            `yaml:"mode"`
+	Proxmox     ProxmoxConfig     `yaml:"proxmox"`
+	Events      EventsConfig      `yaml:"events"`
+	Reconcile   ReconcileConfig   `yaml:"reconcile"`
+	FRR         FRRConfig         `yaml:"frr"`
+	Networks    []NetworkConfig   `yaml:"networks"`
+	BGPPeers    []BGPPeerConfig   `yaml:"bgp_peers"`
+	Metrics     MetricsConfig     `yaml:"metrics"`
+	State       StateConfig       `yaml:"state"`
+	SourceGuard SourceGuardConfig `yaml:"source_guard"`
+	compiled    compiledConfig
+}
+
+type SourceGuardConfig struct {
+	Enabled bool     `yaml:"enabled"`
+	Nft     string   `yaml:"nft"`
+	Timeout Duration `yaml:"timeout"`
 }
 
 type StateConfig struct {

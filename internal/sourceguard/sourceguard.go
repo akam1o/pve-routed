@@ -60,6 +60,10 @@ func RenderNftables(policies []Policy, taps []TAP) string {
 	sort.Slice(sortedTaps, func(i, j int) bool { return sortedTaps[i].Name < sortedTaps[j].Name })
 
 	var b strings.Builder
+	// The table/flush preamble makes the script idempotent and atomic when
+	// applied with `nft -f -`.
+	b.WriteString("table inet pve_routed\n")
+	b.WriteString("flush table inet pve_routed\n")
 	b.WriteString("table inet pve_routed {\n")
 	b.WriteString("  chain source_guard {\n")
 	b.WriteString("    type filter hook prerouting priority -300; policy accept;\n")
@@ -78,4 +82,9 @@ func RenderNftables(policies []Policy, taps []TAP) string {
 	b.WriteString("  }\n")
 	b.WriteString("}\n")
 	return b.String()
+}
+
+// CleanupNftables returns a script that removes the pve-routed table.
+func CleanupNftables() string {
+	return "table inet pve_routed\ndelete table inet pve_routed\n"
 }

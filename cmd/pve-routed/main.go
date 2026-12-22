@@ -19,6 +19,7 @@ import (
 	"github.com/akam1o/pve-routed/internal/preflight"
 	"github.com/akam1o/pve-routed/internal/proxmox"
 	"github.com/akam1o/pve-routed/internal/snapshot"
+	"github.com/akam1o/pve-routed/internal/sourceguard"
 	"github.com/akam1o/pve-routed/internal/state"
 	"github.com/akam1o/pve-routed/internal/watchers"
 )
@@ -94,6 +95,7 @@ func main() {
 	}
 
 	snapStore := &snapshot.Store{Dir: cfg.State.SharedDir}
+	sourceApplier := &sourceguard.NftApplier{Path: cfg.SourceGuard.Nft, Timeout: cfg.SourceGuard.Timeout.Std()}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -258,6 +260,28 @@ func main() {
 					if *once {
 						os.Exit(1)
 					}
+				}
+			}
+			if active && cfg.SourceGuard.Enabled && res.Discovery.Complete {
+				taps := make([]sourceguard.TAP, 0)
+				for _, vm := range res.Discovery.VMs {
+					if vm.Node != localNode {
+						continue
+					}
+					for _, nic := range vm.SortedNICs() {
+						if _, ok := cfg.Network(nic.Net.Bridge); !ok {
+							continue
+						}
+						taps = append(taps, sourceguard.TAP{
+							Name: events.TAPName(vm.VMID, nic.Index), Bridge: nic.Net.Bridge,
+						})
+					}
+				}
+				script := sourceguard.RenderNftables(res.Evaluation.SourceGuard, taps)
+				if err := sourceApplier.Apply(ctx, script); err != nil {
+					log.Error("source guard apply failed", "error", err)
+				} else {
+					log.Info("source guard applied", "taps", len(taps))
 				}
 			}
 			previous = res.Evaluation.Ownership.Records

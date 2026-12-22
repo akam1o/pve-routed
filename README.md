@@ -10,6 +10,7 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 - Fixed IP ownership evaluation (first-wins duplicates on the same bridge; existing owners are not preempted)
 - Generation and diff planning of desired FRR dynamic configuration (`static route`, `network`, prefix-list, route-map, neighbor)
 - VM source IPv4 allow ranges (`source_accept_ranges`) and nftables rule rendering
+  - optional host application with `source_guard.enabled: true` (disabled by default)
 - Atomic persistence of local ownership records
 - `vtysh` apply runner without a shell, and active-mode reconcile with FRR running-config diff and post-apply read-back verification
 - Host preflight checks for PVE SDN coexistence (`/etc/network/interfaces`, `/etc/frr/frr.conf.local`)

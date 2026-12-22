@@ -22,7 +22,6 @@ frr:
   static_tag: 42000
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1
     fixed_pool: 10.66.100.0/24
     excluded_addresses: [10.66.100.0, 10.66.100.1, 10.66.100.255]
     source_accept_ranges: [10.66.100.0/24, 10.66.101.0/24]

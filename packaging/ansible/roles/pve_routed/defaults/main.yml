@@ -6,11 +6,6 @@ pve_routed_config_src: ""
 pve_routed_mode: dry-run
 
 pve_routed_bridge: vmbr_bgp
-# L3 /32 networking has no subnet/gateway concept. These are optional only for
-# deployments that choose to put a next-hop address on the bridge.
-pve_routed_gateway: ""
-pve_routed_gateway_cidr: "{{ (pve_routed_gateway ~ '/32') if pve_routed_gateway | length > 0 else '' }}"
-pve_routed_gateway_mac: "02:00:00:00:00:01"
 pve_routed_fixed_pools:
   - 10.66.100.0/24
 

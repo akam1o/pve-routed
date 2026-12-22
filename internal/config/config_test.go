@@ -36,7 +36,6 @@ frr:
   static_tag: 42000
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1
     fixed_pool: 10.66.100.0/24
     excluded_addresses: [10.66.100.0, 10.66.100.1, 10.66.100.255]
     source_accept_ranges:
@@ -70,18 +69,12 @@ func TestLoadSample(t *testing.T) {
 	if !ok {
 		t.Fatal("network vmbr_bgp not compiled")
 	}
-	if n.Gateway.String() != "10.66.100.1" {
-		t.Fatalf("gateway = %s", n.Gateway)
-	}
 	if len(n.AcceptRanges) != 2 {
 		t.Fatalf("accept ranges = %v", n.AcceptRanges)
 	}
 	p, ok := cfg.Peer(201, 0)
 	if !ok || p.MaximumPrefix != 1 || len(p.AllowedPrefixes) != 1 {
 		t.Fatalf("peer 201 = %+v, %v", p, ok)
-	}
-	if n.Excluded[n.Gateway] != true {
-		t.Fatal("gateway must be excluded")
 	}
 }
 
@@ -105,7 +98,6 @@ frr:
   asn: 65101
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1
     fixed_pool: 10.66.100.0/24
 `
 	cfg, err := Load([]byte(minimal))
@@ -144,7 +136,21 @@ networks:
 	}
 }
 
-func TestNetworkWithoutGateway(t *testing.T) {
+func TestRejectGatewayField(t *testing.T) {
+	_, err := Load([]byte(`
+frr:
+  asn: 65101
+networks:
+  - bridge: vmbr_bgp
+    gateway: 10.66.100.1
+    fixed_pool: 10.66.100.0/24
+`))
+	if err == nil || !strings.Contains(err.Error(), "gateway") {
+		t.Fatalf("expected unknown gateway field error, got %v", err)
+	}
+}
+
+func TestNetworkExcludesNetworkAndBroadcast(t *testing.T) {
 	cfg, err := Load([]byte(`
 frr:
   asn: 65101
@@ -158,9 +164,6 @@ networks:
 	n, ok := cfg.Network("vmbr_bgp")
 	if !ok {
 		t.Fatal("network not compiled")
-	}
-	if n.Gateway.IsValid() {
-		t.Fatalf("gateway should be unset: %s", n.Gateway)
 	}
 	if len(n.FixedPools) != 1 {
 		t.Fatalf("fixed pools = %v", n.FixedPools)
@@ -176,7 +179,6 @@ frr:
   asn: 65101
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1
     fixed_pools:
       - 10.66.100.0/24
       - 10.66.102.0/23
@@ -230,7 +232,6 @@ frr:
   asn: 65101
 networks:
   - bridge: vmbr_bgp
-    gateway: 10.66.100.1
     fixed_pool: 10.66.100.0/24
 `))
 	if err != nil {

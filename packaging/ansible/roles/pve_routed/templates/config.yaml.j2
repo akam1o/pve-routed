@@ -3,9 +3,6 @@ frr:
   asn: {{ pve_routed_frr_asn }}
 networks:
   - bridge: {{ pve_routed_bridge }}
-{% if pve_routed_gateway | length > 0 %}
-    gateway: {{ pve_routed_gateway }}
-{% endif %}
     fixed_pools:
 {% for pool in pve_routed_fixed_pools %}
       - {{ pool }}

@@ -95,7 +95,6 @@ type FRRConfig struct {
 
 type NetworkConfig struct {
 	Bridge             string     `yaml:"bridge"`
-	Gateway            string     `yaml:"gateway"`
 	FixedPool          string     `yaml:"fixed_pool"`
 	FixedPools         []string   `yaml:"fixed_pools"`
 	ExcludedAddresses  []string   `yaml:"excluded_addresses"`
@@ -125,7 +124,6 @@ type MetricsConfig struct {
 // CompiledNetwork holds validated, parsed network settings.
 type CompiledNetwork struct {
 	Config       NetworkConfig
-	Gateway      netip.Addr
 	FixedPools   []netip.Prefix
 	Excluded     map[netip.Addr]bool
 	AcceptRanges []netip.Prefix
@@ -380,7 +378,6 @@ func (c *Config) Validate() error {
 		Peers:    map[PeerKey]*CompiledPeer{},
 	}
 	poolSeen := []netip.Prefix{}
-	gatewaySeen := map[netip.Addr]string{}
 
 	if len(c.Networks) == 0 {
 		add("at least one networks entry is required")
@@ -395,14 +392,6 @@ func (c *Config) Validate() error {
 		if _, exists := compiled.Networks[nc.Bridge]; exists {
 			add("%s.bridge %q is duplicated", prefix, nc.Bridge)
 			continue
-		}
-		var gateway netip.Addr
-		if strings.TrimSpace(nc.Gateway) != "" {
-			var ok bool
-			gateway, ok = parseIPv4(prefix+".gateway", nc.Gateway, add)
-			if !ok {
-				continue
-			}
 		}
 		if strings.TrimSpace(nc.FixedPool) != "" && len(nc.FixedPools) > 0 {
 			add("%s: specify either fixed_pool or fixed_pools, not both", prefix)
@@ -447,13 +436,6 @@ func (c *Config) Validate() error {
 		if len(pools) == 0 {
 			continue
 		}
-		if gateway.IsValid() {
-			if prev, ok := gatewaySeen[gateway]; ok {
-				add("%s.gateway %s is already used by %s", prefix, gateway, prev)
-			} else {
-				gatewaySeen[gateway] = nc.Bridge
-			}
-		}
 
 		excluded := map[netip.Addr]bool{}
 		for j, raw := range nc.ExcludedAddresses {
@@ -468,13 +450,10 @@ func (c *Config) Validate() error {
 					break
 				}
 			}
-			if !inPool && (!gateway.IsValid() || addr != gateway) {
+			if !inPool {
 				add("%s.excluded_addresses[%d] %s is outside fixed pools", prefix, j, addr)
 			}
 			excluded[addr] = true
-		}
-		if gateway.IsValid() && !excluded[gateway] {
-			excluded[gateway] = true
 		}
 		// Network and broadcast addresses are never assignable.
 		for _, p := range pools {
@@ -484,7 +463,6 @@ func (c *Config) Validate() error {
 
 		cn := &CompiledNetwork{
 			Config:     *nc,
-			Gateway:    gateway,
 			FixedPools: pools,
 			Excluded:   excluded,
 		}

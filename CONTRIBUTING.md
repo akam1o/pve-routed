@@ -12,5 +12,5 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./...
 ```
 
-4. Update `docs/design.md`, `docs/operations.md`, or `README.md` when behavior, configuration, or operations change.
+4. Update `docs/architecture.md`, `docs/operations.md`, or `README.md` when behavior, configuration, or operations change.
 5. Do not include credentials, private keys, or production addresses in commits or test fixtures.

@@ -1,104 +1,185 @@
 # pve-routed
 
-A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric from the host's FRR. See [docs/design.md](docs/design.md) for the design and [docs/operations.md](docs/operations.md) for rollout, failure handling, and withdrawal procedures.
+`pve-routed` is a per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric. Each Proxmox host acts as an L3 ToR: VMs use a `/32` address and a common gateway on an isolated bridge, while the host's FRR advertises VM routes and accepts authorized VIP advertisements from VM-resident FRR.
 
-## Supported Platforms
+See [docs/architecture.md](docs/architecture.md) for the architecture and [docs/operations.md](docs/operations.md) for rollout, reload, failure handling, and withdrawal.
 
-This project targets **Proxmox VE 9.x**, which is based on **Debian 13 (`trixie`)**. Proxmox VE 8.x / Debian 12 (`bookworm`) is not supported.
+## Features
 
-| Proxmox VE | Debian base | Package / CI status | Notes |
-|---|---|---|---|
-| PVE 9.x | Debian 13 (`trixie`) | Verified on PVE 9.3.1 / Debian 13.8 with FRR 10.6.1 | Reference platform for the isolated Phase 0 checks |
+- Read-only Proxmox VE API discovery with inventory cache and targeted refetch.
+- Fixed `/32` route ownership with same-bridge first-wins duplicate handling.
+- Generated FRR static routes, BGP `network` statements, prefix-lists, route-maps, and neighbors.
+- `vtysh` apply without a shell, running-config read-back, and FIB/BGP verification.
+- Read-only rtnetlink TAP watcher, per-VMID debounce queue, transition rechecks, and pidfd process-exit monitoring.
+- Optional QMP event client (pidfd remains the default on PVE 9.3.1).
+- Shared applied-IP snapshots with running-IP drift detection.
+- Optional nftables VM source guard from configured `source_accept_ranges`.
+- Prometheus metrics endpoint.
+- SIGHUP reload with last-good fallback and active-mode preflight.
+- Explicit `withdraw` with FIB/BGP verification and source-guard cleanup.
+- Debian package, systemd unit, Ansible role, and GitHub Actions CI/release packaging.
+
+## Supported Platform
+
+| Proxmox VE | Debian base | Status |
+|---|---|---|
+| PVE 9.x | Debian 13 (`trixie`) | Verified on PVE 9.3.1 / Debian 13.8 / FRR 10.6.1 |
+| PVE 8.x | Debian 12 (`bookworm`) | Not supported |
 
 Linux `amd64` is the primary target; `arm64` packages are also built. Binaries are built with `CGO_ENABLED=0`.
 
-## Current Implementation Scope
+## Install
 
-- Strict configuration loading and validation (unknown keys, duplicate keys, overlapping pools, reserved IPs, `source_accept_ranges`, BGP peer authorization)
-- Read-only Proxmox API client
-- Parsing of `netN`, `ipconfigN`, `tags`, and `cicustom`, with reasons for excluded NICs
-- Fixed IP ownership evaluation (first-wins duplicates on the same bridge; existing owners are not preempted)
-- Generation and diff planning of desired FRR dynamic configuration (`static route`, `network`, prefix-list, route-map, neighbor)
-- VM source IPv4 allow ranges (`source_accept_ranges`) and nftables rule rendering
-  - optional host application with `source_guard.enabled: true` (disabled by default)
-- Atomic persistence of local ownership records
-- `vtysh` apply runner without a shell, and active-mode reconcile with FRR running-config diff and post-apply read-back verification
-- Host preflight checks for PVE SDN coexistence (`/etc/network/interfaces`, `/etc/frr/frr.conf.local`)
-- Read-only rtnetlink TAP watcher with per-VMID debouncing/coalescing (Linux)
-- QEMU watcher keyed by VMID, PID, and process start time
-  - pidfd process-exit monitoring by default
-  - optional QMP event path when `events.qmp_socket` is configured (verify on PVE in Phase 0 before enabling)
-- Inventory cache with targeted per-VM refetch on event triggers
-- Short-interval transition rechecks (100 ms for the first 5 s, then 1 s backoff)
-- Post-apply FIB (`show ip route ... json`) and BGP (`show bgp ipv4 unicast ... json`) verification
-- Applied-IP snapshots on shared storage with running-IP drift detection
-- Prometheus metrics endpoint (`/metrics`)
-- CLI: `validate`, `preflight`, `phase0`, `discover`, `diff`, `snapshot`, `vm list`, `route list`, `peer list`, `explain`, `reconcile`, `withdraw`, `watch-links`, `source-guard`
-- systemd unit, deb build script (`make deb`), and Ansible role (`packaging/ansible/roles/pve_routed`)
-
-Remaining before production rollout:
-
-- final acceptance tests on real Proxmox VMs for live migration and HA restart
-
-## Development Safety Constraints
-
-The development environment consists of live nodes 172.20.4.178–185. Do not perform operations that reboot nodes, disconnect the network, or affect running VMs. At this stage, only read-only checks and dry-run are performed.
-
-## PVE SDN Compatibility
-
-PVE SDN apply rewrites `/etc/network/interfaces.d/sdn` and then runs `ifreload -a`. To keep `vmbr_bgp` intact:
-
-- Define `vmbr_bgp` persistently in `/etc/network/interfaces` or another file under `/etc/network/interfaces.d/` (for example `/etc/network/interfaces.d/pve-routed`), never in `/etc/network/interfaces.d/sdn`.
-- Ensure `/etc/network/interfaces` sources that file (`source /etc/network/interfaces.d/*`).
-- Do not create the bridge only at runtime with `ip link`.
-- When PVE SDN FRR features are used, keep the Ansible-managed base FRR config in `/etc/frr/frr.conf.local`; PVE SDN merges it into `/etc/frr/frr.conf` and reloads FRR. pve-routed re-applies its dynamic config on the next reconcile after the reload.
-
-Run `pve-routedctl preflight` on the host to check these conditions.
-
-## Build and Test
+Download the `.deb` and `SHA256SUMS` from a GitHub Release:
 
 ```bash
-go test ./...
-go run ./cmd/pve-routedctl validate -config examples/config.yaml
+sha256sum -c SHA256SUMS --ignore-missing
+sudo apt install ./pve-routed_<version>_amd64.deb
+pve-routed --version
+pve-routedctl version
 ```
 
-## Example Configuration
+Build from source:
 
-See [examples/config.yaml](examples/config.yaml). Configure the ranges of source IPs accepted from VMs as follows:
+```bash
+make build
+make test
+make deb
+```
+
+The deb is built for Linux amd64/arm64 and installs `/usr/bin/pve-routed`, `/usr/bin/pve-routedctl`, the systemd unit, and `/etc/pve-routed/config.yaml`.
+
+## Quick Start
+
+1. Review and edit `/etc/pve-routed/config.yaml`.
+2. Validate config and host prerequisites:
+
+```bash
+pve-routedctl validate -config /etc/pve-routed/config.yaml
+pve-routedctl preflight -config /etc/pve-routed/config.yaml
+pve-routedctl phase0 -config /etc/pve-routed/config.yaml
+```
+
+3. Start in `mode: dry-run` and inspect behavior:
+
+```bash
+pve-routedctl discover -config /etc/pve-routed/config.yaml
+pve-routedctl diff -config /etc/pve-routed/config.yaml -read-frr
+pve-routedctl vm list -config /etc/pve-routed/config.yaml
+pve-routedctl explain -vmid 201 -read-frr -config /etc/pve-routed/config.yaml
+```
+
+4. Switch to `mode: active`, start the service, and monitor:
+
+```bash
+sudo systemctl enable --now pve-routed
+journalctl -u pve-routed -f
+curl -s http://127.0.0.1:9810/metrics
+```
+
+5. Reload config without restarting:
+
+```bash
+sudo systemctl reload pve-routed
+```
+
+Invalid configs are rejected and the previous good config is kept.
+
+## Configuration Example
 
 ```yaml
+mode: dry-run
+proxmox:
+  node: auto
+  endpoint: https://127.0.0.1:8006
+  token_file: /etc/pve-routed/api-token
+  ca_file: /etc/pve/pve-root-ca.pem
+events:
+  tap_pattern: '^tap([0-9]+)i([0-9]+)$'
+  qemu_source: auto
+  debounce: 20ms
+  queue_capacity: 4096
+  api_concurrency: 8
+reconcile:
+  inventory_interval: 10s
+  transition_interval: 100ms
+  transition_burst: 5s
+  transition_backoff_max: 1s
+  full_interval: 30s
+  config_cache_ttl: 10s
+  retry_min: 1s
+  retry_max: 30s
+frr:
+  asn: 65101
+  vtysh: /usr/bin/vtysh
+  timeout: 3s
+  static_tag: 42000
 networks:
   - bridge: vmbr_bgp
     gateway: 10.66.100.1
     fixed_pool: 10.66.100.0/24
     excluded_addresses: [10.66.100.0, 10.66.100.1, 10.66.100.255]
-    source_accept_ranges:
-      - 10.66.100.0/24
-      - 10.66.101.0/24
+    source_accept_ranges: [10.66.100.0/24, 10.66.101.0/24]
     bgp:
       tag: bgp-peer
       peer_group: PVE-VM
       local_as: 65200
       remote_as: 65300
       vip_pool: 10.66.101.0/24
+bgp_peers:
+  - vmid: 201
+    nic: net0
+    allowed_prefixes: [10.66.101.100/32]
+    maximum_prefix: 1
+metrics:
+  listen: 127.0.0.1:9810
 ```
+
+See [examples/config.yaml](examples/config.yaml) for the full example.
+
+## CLI
+
+```text
+pve-routedctl validate|preflight|phase0|discover|diff|snapshot|vm list|route list|peer list|explain|reconcile|withdraw|watch-links|source-guard|version
+```
+
+Notable operations:
+
+- `withdraw -apply`: explicitly remove managed FRR objects (and source-guard table when enabled).
+- `snapshot list|clear`: inspect or clear shared applied-IP snapshots.
+- `watch-links`: inspect rtnetlink TAP events.
+- `source-guard`: render or apply/cleanup the nftables source guard.
+
+## PVE SDN and QMP Notes
+
+- PVE SDN apply rewrites `/etc/network/interfaces.d/sdn` and runs `ifreload -a`. Define `vmbr_bgp` in a separate sourced file under `/etc/network/interfaces.d/`, never in `sdn`.
+- If PVE SDN manages FRR, keep the Ansible-managed base FRR config in `/etc/frr/frr.conf.local`. Otherwise `/etc/frr/frr.conf` may be used.
+- On PVE 9.3.1, the main QMP socket is not shared with PVE management. `events.qemu_source: auto` with empty `events.qmp_socket` uses pidfd.
+
+## Verification and Testing
+
+```bash
+go test ./...
+go vet ./...
+go test -race ./...
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./...
+```
+
+Reproducible isolated checks are in `scripts/`:
+
+- `phase0-frr-isolated.sh`
+- `phase0-ebgp-isolated.sh`
+- `phase0-ifupdown2-isolated.sh`
+- `phase0-vrrp-isolated.sh`
+- `phase0-end-to-end-isolated.sh`
+- `phase0-daemon-isolated.sh`
+- `phase0-linkwatcher-isolated.sh`
+- `phase0-sourceguard-isolated.sh`
 
 ## Release Packages
 
-Publishing a GitHub Release triggers `.github/workflows/release.yml`, which builds Linux `amd64` and `arm64` `.deb` packages, uploads them as workflow artifacts, and attaches the packages plus `SHA256SUMS` to the GitHub Release.
-
-### Install from a Release
-
-```bash
-# On a Proxmox VE 9 / Debian 13 node
-sha256sum -c SHA256SUMS --ignore-missing
-sudo apt install ./pve-routed_<version>_amd64.deb
-sudo systemctl status pve-routed
-pve-routed --version
-pve-routedctl version
-```
-
-Review `pve-routedctl preflight` and start with `mode: dry-run` before enabling active mode.
+Publishing a GitHub Release triggers `.github/workflows/release.yml`, which builds Linux `amd64` and `arm64` `.deb` packages and attaches them with `SHA256SUMS` to the release.
 
 ## License
 

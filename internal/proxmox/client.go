@@ -1,6 +1,7 @@
 package proxmox
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -52,8 +53,12 @@ func NewClient(endpoint, tokenFile, caFile string) (*Client, error) {
 		MaxIdleConnsPerHost: 8,
 		IdleConnTimeout:     30 * time.Second,
 	}
+	baseURL := strings.TrimRight(endpoint, "/")
+	if !strings.HasSuffix(baseURL, "/api2/json") {
+		baseURL += "/api2/json"
+	}
 	return &Client{
-		baseURL: strings.TrimRight(endpoint, "/"),
+		baseURL: baseURL,
 		token:   token,
 		http:    &http.Client{Transport: transport, Timeout: 15 * time.Second},
 	}, nil
@@ -96,7 +101,18 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 	if out == nil {
 		return nil
 	}
-	if err := json.Unmarshal(body, out); err != nil {
+	// Proxmox API responses wrap the payload in {"data": ...}. Also accept a
+	// raw payload for simple fixtures and non-standard proxies.
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) > 0 && trimmed[0] == '{' {
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &envelope); err == nil {
+			if data, ok := envelope["data"]; ok {
+				trimmed = data
+			}
+		}
+	}
+	if err := json.Unmarshal(trimmed, out); err != nil {
 		return fmt.Errorf("proxmox GET %s: decode: %w", path, err)
 	}
 	return nil

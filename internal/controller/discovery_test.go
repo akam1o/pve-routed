@@ -52,18 +52,18 @@ func TestDiscoverAndDuplicate(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/cluster/resources":
+		case "/api2/json/cluster/resources":
 			_, _ = w.Write([]byte(`[
 				{"id":"qemu/101","type":"qemu","vmid":101,"node":"n1"},
 				{"id":"qemu/102","type":"qemu","vmid":102,"node":"n1"}
 			]`))
-		case "/nodes/n1/qemu/101/config":
+		case "/api2/json/nodes/n1/qemu/101/config":
 			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:01,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.11/32,gw=10.66.100.1","digest":"d101"}`))
-		case "/nodes/n1/qemu/101/status/current":
+		case "/api2/json/nodes/n1/qemu/101/status/current":
 			_, _ = w.Write([]byte(`{"vmid":101,"status":"running","qmpstatus":"running","pid":101,"uptime":200}`))
-		case "/nodes/n1/qemu/102/config":
+		case "/api2/json/nodes/n1/qemu/102/config":
 			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:02,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.11/32,gw=10.66.100.1","digest":"d102"}`))
-		case "/nodes/n1/qemu/102/status/current":
+		case "/api2/json/nodes/n1/qemu/102/status/current":
 			_, _ = w.Write([]byte(`{"vmid":102,"status":"running","qmpstatus":"running","pid":102,"uptime":100}`))
 		default:
 			http.NotFound(w, r)
@@ -110,24 +110,24 @@ func TestDiscoverCachedRefetchesOnlyTargets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/cluster/resources":
+		case "/api2/json/cluster/resources":
 			_, _ = w.Write([]byte(`[
 				{"id":"qemu/101","type":"qemu","vmid":101,"node":"n1"},
 				{"id":"qemu/102","type":"qemu","vmid":102,"node":"n1"}
 			]`))
-		case "/nodes/n1/qemu/101/config":
+		case "/api2/json/nodes/n1/qemu/101/config":
 			mu.Lock()
 			configCalls[101]++
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:01,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.11/32,gw=10.66.100.1"}`))
-		case "/nodes/n1/qemu/101/status/current":
+		case "/api2/json/nodes/n1/qemu/101/status/current":
 			_, _ = w.Write([]byte(`{"vmid":101,"status":"running","qmpstatus":"running","pid":101,"uptime":200}`))
-		case "/nodes/n1/qemu/102/config":
+		case "/api2/json/nodes/n1/qemu/102/config":
 			mu.Lock()
 			configCalls[102]++
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:02,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.12/32,gw=10.66.100.1"}`))
-		case "/nodes/n1/qemu/102/status/current":
+		case "/api2/json/nodes/n1/qemu/102/status/current":
 			_, _ = w.Write([]byte(`{"vmid":102,"status":"running","qmpstatus":"running","pid":102,"uptime":100}`))
 		default:
 			http.NotFound(w, r)

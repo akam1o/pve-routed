@@ -376,3 +376,12 @@ The real `pve-routed` binary was run in active mode against real FRR 10.6.1 and 
 - Running VM 201 with `bgp-peer` produced an 18-line FRR plan, applied it, verified the FIB (`interfaceName: vmbr_bgp`) and BGP path (`valid: true`), and persisted state with outcome `advertise`.
 - Changing the VM to stopped produced an 11-line withdrawal plan; running-config lost the neighbor/network/route, FIB and BGP JSON became `{}`, and state recorded `withdraw`.
 - No host `/etc/frr`, `/run/frr`, network interface, or FRR service was modified. Reproducible script: `scripts/phase0-end-to-end-isolated.sh`.
+
+### 12.5 Real PVE API Verification
+
+The read-only PVE API client was verified against the live GC2 cluster on PVE 9.3.1 using a temporary `PVEAuditor` user/token that was removed immediately afterward:
+
+- Fixed the API base path to `/api2/json` and response unwrapping for `{"data": ...}`.
+- `pve-routedctl discover` fetched all 42 cluster VMs with `complete=true`, 0 errors; all existing VMs were correctly excluded because their addresses are `/23`, not `/32`.
+- `pve-routedctl vm list` displayed real VM names, nodes, and running states.
+- The temporary user, ACL, and token were removed after the test.

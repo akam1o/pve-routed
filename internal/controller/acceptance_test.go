@@ -53,7 +53,7 @@ func (c *simCluster) handler(w http.ResponseWriter, r *http.Request) {
 	defer c.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	switch {
-	case r.URL.Path == "/cluster/resources":
+	case r.URL.Path == "/api2/json/cluster/resources":
 		var out []map[string]any
 		for _, vm := range c.vms {
 			out = append(out, map[string]any{
@@ -62,8 +62,8 @@ func (c *simCluster) handler(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		_ = json.NewEncoder(w).Encode(out)
-	case strings.HasPrefix(r.URL.Path, "/nodes/"):
-		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/nodes/"), "/")
+	case strings.HasPrefix(r.URL.Path, "/api2/json/nodes/"):
+		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api2/json/nodes/"), "/")
 		if len(parts) < 4 || parts[1] != "qemu" {
 			http.NotFound(w, r)
 			return

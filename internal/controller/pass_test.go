@@ -34,15 +34,15 @@ func passTestServer(t *testing.T, failConfig bool) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/cluster/resources":
+		case "/api2/json/cluster/resources":
 			_, _ = w.Write([]byte(`[{"id":"qemu/101","type":"qemu","vmid":101,"node":"n1"}]`))
-		case "/nodes/n1/qemu/101/config":
+		case "/api2/json/nodes/n1/qemu/101/config":
 			if failConfig {
 				http.Error(w, "boom", http.StatusInternalServerError)
 				return
 			}
 			_, _ = w.Write([]byte(`{"net0":"virtio=BC:24:11:AA:BB:01,bridge=vmbr_bgp","ipconfig0":"ip=10.66.100.11/32,gw=10.66.100.1","digest":"d101"}`))
-		case "/nodes/n1/qemu/101/status/current":
+		case "/api2/json/nodes/n1/qemu/101/status/current":
 			_, _ = w.Write([]byte(`{"vmid":101,"status":"running","qmpstatus":"running","pid":101,"uptime":200}`))
 		default:
 			http.NotFound(w, r)

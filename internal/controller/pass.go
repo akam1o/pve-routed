@@ -68,6 +68,15 @@ func RunPass(
 			return res, err
 		}
 		res.Applied = true
+		text, err := runner.ShowRunningConfig(ctx)
+		if err != nil {
+			return res, fmt.Errorf("read back FRR running config: %w", err)
+		}
+		after := frr.ParseRunningConfig(text, cfg)
+		if remaining := frr.Diff(after, res.Evaluation.Desired, cfg); len(remaining.Lines) > 0 {
+			return res, fmt.Errorf("FRR read-back mismatch; remaining plan: %v", remaining.Lines)
+		}
+		res.Current = after
 	}
 	return res, nil
 }

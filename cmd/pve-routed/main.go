@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log/slog"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/akam1o/pve-routed/internal/config"
 	"github.com/akam1o/pve-routed/internal/controller"
+	"github.com/akam1o/pve-routed/internal/events"
 	"github.com/akam1o/pve-routed/internal/frr"
 	"github.com/akam1o/pve-routed/internal/ownership"
 	"github.com/akam1o/pve-routed/internal/preflight"
@@ -25,6 +27,7 @@ func main() {
 		once       = flag.Bool("once", false, "run one reconcile pass and exit")
 		readFRR    = flag.Bool("read-frr", false, "read FRR running-config in dry-run mode")
 		skipCheck  = flag.Bool("skip-preflight", false, "skip host network/FRR preflight checks (not recommended)")
+		watchLinks = flag.Bool("watch-links", true, "watch rtnetlink TAP events for immediate reconciliation")
 	)
 	flag.Parse()
 
@@ -90,10 +93,41 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	deb := events.NewDebouncer(cfg.Events.Debounce.Std(), 256)
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer func() {
+		cancelWatch()
+		deb.Close()
+	}()
+	if !*once && *watchLinks {
+		go func() {
+			err := events.WatchLinks(watchCtx, cfg.Events.TAPPattern, func(ev events.LinkEvent) {
+				switch ev.Kind {
+				case events.LinkEventNew, events.LinkEventDelete:
+					immediate := ev.Kind == events.LinkEventDelete
+					deb.Notify(ev.TAP.VMID, immediate)
+				case events.LinkEventResync, events.LinkEventIncomplete:
+					if ev.Err != nil {
+						log.Warn("link watcher", "kind", string(ev.Kind), "error", ev.Err)
+					} else {
+						log.Info("link watcher", "kind", string(ev.Kind))
+					}
+					deb.Notify(0, true)
+				}
+			})
+			if err != nil && !errors.Is(err, context.Canceled) {
+				log.Warn("link watcher stopped; continuing with periodic discovery", "error", err)
+			}
+		}()
+	}
+
 	interval := cfg.Reconcile.InventoryInterval.Std()
 	if interval <= 0 {
 		interval = 10 * time.Second
 	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
 	for {
 		passCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		res, err := controller.RunPass(passCtx, cfg, client, runner, localNode, previous, controller.PassOptions{
@@ -126,18 +160,43 @@ func main() {
 						os.Exit(1)
 					}
 				}
-				previous = res.Evaluation.Ownership.Records
-			} else {
-				previous = res.Evaluation.Ownership.Records
 			}
+			previous = res.Evaluation.Ownership.Records
 		}
 		if *once {
 			return
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(interval):
+
+		// Wait for the next periodic audit or an event-driven trigger. Drain
+		// any queued triggers before starting the next pass.
+	waitLoop:
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				break waitLoop
+			case key, ok := <-deb.C():
+				if !ok {
+					return
+				}
+				log.Info("reconcile trigger", "key", key, "overflow", deb.Overflow())
+				if deb.Overflow() {
+					deb.ClearOverflow()
+				}
+			drain:
+				for {
+					select {
+					case _, ok := <-deb.C():
+						if !ok {
+							break drain
+						}
+					default:
+						break drain
+					}
+				}
+				break waitLoop
+			}
 		}
 	}
 }

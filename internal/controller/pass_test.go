@@ -24,6 +24,7 @@ type fakeRunner struct {
 func (f *fakeRunner) ShowRunningConfig(context.Context) (string, error) { return f.running, nil }
 func (f *fakeRunner) RunConfig(_ context.Context, lines []string) error {
 	f.calls = append(f.calls, append([]string(nil), lines...))
+	f.running = strings.Join(lines, "\n")
 	return nil
 }
 

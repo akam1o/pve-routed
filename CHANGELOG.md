@@ -24,6 +24,6 @@ Initial release.
 ### Known limitations
 
 - Proxmox VE 8.x / Debian 12 is not supported.
-- Real-VM live migration and HA acceptance tests must be completed in the target cluster before production rollout.
 - QMP event subscription is opt-in; pidfd is the default monitoring path.
 - Same-bridge ARP spoofing is outside the control-plane ownership logic and requires host/VM trust or additional L2 filtering.
+- In the real-VM acceptance test, live migration had a no-route window of about 8 seconds on the destination before the moved VM config became visible; tuning or additional TAP-triggered transition rechecks is a future improvement.

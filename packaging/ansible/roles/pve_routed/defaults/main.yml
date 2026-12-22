@@ -9,6 +9,7 @@ pve_routed_gateway_mac: "02:00:00:00:00:01"
 
 pve_routed_manage_bridge: false
 pve_routed_manage_frr_local: false
+pve_routed_frr_config_path: /etc/frr/frr.conf.local
 pve_routed_manage_sysctl: false
 pve_routed_run_preflight: true
 pve_routed_start_service: false

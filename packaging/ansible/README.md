@@ -12,7 +12,8 @@ Key variables (see `roles/pve_routed/defaults/main.yml`):
 - `pve_routed_deb`: path to the built `.deb`
 - `pve_routed_config_src`: local config file to copy
 - `pve_routed_manage_bridge`: write `/etc/network/interfaces.d/pve-routed-<bridge>`
-- `pve_routed_manage_frr_local`: write `/etc/frr/frr.conf.local`
+- `pve_routed_manage_frr_local`: write the FRR base config
+- `pve_routed_frr_config_path`: target path, default `/etc/frr/frr.conf.local` (SDN-safe); use `/etc/frr/frr.conf` only when PVE SDN FRR is not managing FRR
 - `pve_routed_manage_sysctl`: write `/etc/sysctl.d/90-pve-routed.conf`
 - `pve_routed_start_service`: enable and start `pve-routed`
 - `pve_routed_reload_frr`: allow the FRR reload handler (default false)

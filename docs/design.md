@@ -437,3 +437,14 @@ The resident `pve-routed` daemon (not `-once`) was verified in an isolated names
 - The generated `table inet pve_routed` contained the per-TAP rule.
 - Explicit cleanup (`source-guard -cleanup -apply`) removed the table and restored connectivity for the previously dropped source.
 - Reproducible script: `scripts/phase0-sourceguard-isolated.sh`.
+
+### 12.12 Real Proxmox VM Acceptance Test
+
+An end-to-end acceptance test was performed on the live GC2 management cluster using the two empty nodes `gc2-mgmt-0003` and `gc2-mgmt-0006` (PVE 9.3.1 / Debian 13 / FRR 10.6.1):
+
+- The Ansible role was run first with `--check --diff`, then in two real stages: package/config/bridge/FRR base config, followed by `ifup vmbr_bgp`, FRR start, sysctl application, and `pve-routed` service start. The role also supports `pve_routed_frr_config_path` for non-SDN FRR deployments.
+- A test VM (VMID 19001, Debian 13 template clone) was configured with `10.66.100.21/32` and gateway `10.66.100.1`, bridge `vmbr_bgp`, and tag `bgp-peer`.
+- Starting the VM triggered `advertise`; FRR installed the `/32` static route via `vmbr_bgp`, originated the BGP local path, and the guest received `10.66.100.21/32` with an on-link default route. Ping and SSH to the guest succeeded.
+- Live migration to `gc2-mgmt-0006` (`qm migrate --online --with-local-disks`) succeeded. The source kept ownership during the migration lock and then withdrew; the destination advertised the route and the guest remained reachable. A no-route gap of about 8 seconds was observed between migration completion and destination advertisement because the destination TAP existed before the moved config became visible and no transition state had been created yet.
+- HA was tested by adding `vm:19001` as an HA resource, stopping it via the HA CRM, and starting it again with `ha-manager set --state started`: the route was withdrawn and re-advertised correctly.
+- The test VM, HA resource, package, bridge, FRR config, sysctl, temporary token/user, and temporary files were removed afterward. The cluster HA stack was left disarmed with watchdogs released.

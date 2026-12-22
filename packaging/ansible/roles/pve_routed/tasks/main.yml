@@ -31,10 +31,10 @@
     mode: "0644"
   when: pve_routed_manage_bridge | bool
 
-- name: Install SDN-safe local FRR base config
+- name: Install FRR base config
   ansible.builtin.template:
     src: frr.conf.local.j2
-    dest: /etc/frr/frr.conf.local
+    dest: "{{ pve_routed_frr_config_path }}"
     owner: root
     group: frr
     mode: "0640"

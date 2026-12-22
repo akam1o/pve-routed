@@ -48,10 +48,11 @@ jobs:
       - name: Build binaries
         env:
           ARCH: ${{ matrix.arch }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p "dist/bin-${ARCH}"
-          CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "dist/bin-${ARCH}/pve-routed" ./cmd/pve-routed
-          CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "dist/bin-${ARCH}/pve-routedctl" ./cmd/pve-routedctl
+          CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "dist/bin-${ARCH}/pve-routed" ./cmd/pve-routed
+          CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o "dist/bin-${ARCH}/pve-routedctl" ./cmd/pve-routedctl
 
       - name: Build Debian package
         env:

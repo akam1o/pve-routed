@@ -87,6 +87,19 @@ networks:
 
 Publishing a GitHub Release triggers `.github/workflows/release.yml`, which builds Linux `amd64` and `arm64` `.deb` packages, uploads them as workflow artifacts, and attaches the packages plus `SHA256SUMS` to the GitHub Release.
 
+### Install from a Release
+
+```bash
+# On a Proxmox VE 9 / Debian 13 node
+sha256sum -c SHA256SUMS --ignore-missing
+sudo apt install ./pve-routed_<version>_amd64.deb
+sudo systemctl status pve-routed
+pve-routed --version
+pve-routedctl version
+```
+
+Review `pve-routedctl preflight` and start with `mode: dry-run` before enabling active mode.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

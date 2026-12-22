@@ -25,6 +25,8 @@ import (
 	"github.com/akam1o/pve-routed/internal/watchers"
 )
 
+var version = "0.1.0-dev"
+
 func main() {
 	var (
 		configPath = flag.String("config", "/etc/pve-routed/config.yaml", "config file")
@@ -33,8 +35,13 @@ func main() {
 		readFRR    = flag.Bool("read-frr", false, "read FRR running-config in dry-run mode")
 		skipCheck  = flag.Bool("skip-preflight", false, "skip host network/FRR preflight checks (not recommended)")
 		watchLinks = flag.Bool("watch-links", true, "watch rtnetlink TAP events for immediate reconciliation")
+		showVer    = flag.Bool("version", false, "print version and exit")
 	)
 	flag.Parse()
+	if *showVer {
+		fmt.Println("pve-routed", version)
+		return
+	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg, err := config.LoadFile(*configPath)

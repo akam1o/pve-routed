@@ -1,0 +1,85 @@
+# Operations Guide
+
+## Safety Rules
+
+- Do not restart Proxmox nodes or reload networking/FRR on live nodes without a maintenance window.
+- pve-routed does not withdraw routes when the service stops. This avoids an outage on restart, but it also means stale routes can remain if the daemon stays down.
+- Use `mode: dry-run` first and review `pve-routedctl discover` and `pve-routedctl diff`.
+
+## PVE SDN Coexistence
+
+- PVE SDN apply rewrites `/etc/network/interfaces.d/sdn` and runs `ifreload -a`.
+- Define `vmbr_bgp` in `/etc/network/interfaces` or another sourced file under `/etc/network/interfaces.d/`, never in `sdn`.
+- Keep `source /etc/network/interfaces.d/*` in `/etc/network/interfaces`.
+- Do not create the bridge only with `ip link`.
+- If PVE SDN manages FRR, keep the Ansible-managed base FRR configuration in `/etc/frr/frr.conf.local`. PVE SDN merges it into `/etc/frr/frr.conf` and reloads FRR. pve-routed re-applies its dynamic config on the next reconcile.
+
+Run preflight on each node:
+
+```bash
+pve-routedctl preflight -config /etc/pve-routed/config.yaml
+pve-routedctl phase0 -config /etc/pve-routed/config.yaml
+```
+
+## Rollout
+
+1. Install the package and configuration.
+2. Validate configuration: `pve-routedctl validate -config /etc/pve-routed/config.yaml`.
+3. Confirm `preflight` and `phase0` are clean.
+4. Start in `mode: dry-run`.
+5. Review `pve-routedctl vm list`, `route list`, `peer list`, `diff`, and `explain -vmid <id>`.
+6. Switch to `mode: active` and start the systemd service.
+
+## Failure Handling
+
+| Failure | Expected behavior |
+|---|---|
+| PVE API partial failure | Inventory is marked incomplete; FRR writes are skipped and existing ownership is kept. |
+| FRR restart or reload | Dynamic configuration is lost; the next reconcile detects the diff and re-applies it. |
+| pve-routed restart | The daemon loads local state and reconciles; it does not withdraw everything on shutdown. |
+| Invalid config | The daemon refuses to start; a reload keeps the previous good config. |
+| Bridge disappearance / wrong FIB | New advertisement is blocked; operational verification reports the mismatch. |
+| Cluster partition / dual execution | New ownership is held; recover after confirming Proxmox HA fencing. |
+
+Check service health and metrics:
+
+```bash
+systemctl status pve-routed
+curl -s http://127.0.0.1:9810/metrics
+journalctl -u pve-routed -f
+```
+
+## Manual Withdrawal
+
+`withdraw` removes only objects identified as pve-routed-managed from FRR running-config (tagged static routes, `PVER-*` policies/peers, managed networks). It does not stop the service.
+
+```bash
+# Show what would be withdrawn.
+pve-routedctl withdraw -config /etc/pve-routed/config.yaml
+
+# Actually withdraw and clear local ownership state.
+pve-routedctl withdraw -config /etc/pve-routed/config.yaml -apply
+```
+
+If shared snapshots were used, inspect or clear them explicitly:
+
+```bash
+pve-routedctl snapshot list -config /etc/pve-routed/config.yaml
+pve-routedctl snapshot clear -config /etc/pve-routed/config.yaml -vmid 201 -nic 0
+```
+
+## QMP and pidfd
+
+On PVE 9.3.1, the main QMP socket `/run/qemu-server/<vmid>.qmp` is shared with PVE management and qmeventd uses a separate `qmp-event` chardev. pve-routed therefore uses pidfd by default (`events.qemu_source: auto` with `events.qmp_socket` empty). Only configure `events.qmp_socket` after verifying an independent QMP path in the target environment.
+
+## Source Guard
+
+`source_accept_ranges` per network defines allowed VM-originated IPv4 sources. Applying the generated nftables table is opt-in:
+
+```yaml
+source_guard:
+  enabled: true
+  timeout: 3s
+```
+
+When enabled in active mode, pve-routed atomically rebuilds `table inet pve_routed` with per-TAP source checks.

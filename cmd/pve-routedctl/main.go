@@ -49,6 +49,8 @@ func main() {
 		err = cmdExplain(os.Args[2:])
 	case "reconcile":
 		err = cmdReconcile(os.Args[2:])
+	case "withdraw":
+		err = cmdWithdraw(os.Args[2:])
 	case "version":
 		fmt.Println("pve-routedctl", version)
 	case "help", "-h", "--help":
@@ -65,7 +67,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|phase0|diff|discover|snapshot|vm|route|peer|explain|reconcile|version> [flags]")
+	fmt.Fprintln(os.Stderr, "usage: pve-routedctl <validate|preflight|phase0|diff|discover|snapshot|vm|route|peer|explain|reconcile|withdraw|version> [flags]")
 }
 
 func cmdSnapshot(args []string) error {

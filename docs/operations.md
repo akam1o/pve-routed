@@ -38,6 +38,7 @@ sudo scripts/phase0-vrrp-isolated.sh
 sudo PVE_ROUTED_BIN=/path/to/pve-routed scripts/phase0-end-to-end-isolated.sh
 sudo PVE_ROUTED_BIN=/path/to/pve-routed scripts/phase0-daemon-isolated.sh
 sudo PVE_ROUTED_CTL_BIN=/path/to/pve-routedctl scripts/phase0-linkwatcher-isolated.sh
+sudo PVE_ROUTED_CTL_BIN=/path/to/pve-routedctl scripts/phase0-sourceguard-isolated.sh
 ```
 
 The VRRP script downloads keepalived/libnl to a temporary directory, creates a temporary `/etc/keepalived` config-options file only if needed, and removes it on exit. It requires `apt-get download` network access.

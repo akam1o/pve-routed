@@ -427,3 +427,12 @@ The resident `pve-routed` daemon (not `-once`) was verified in an isolated names
 - SIGHUP with an invalid config was rejected while keeping the existing route; a valid config reload succeeded.
 - pidfd path: a live process was used as the VM PID, then the API state changed to stopped without deleting the TAP; killing the process triggered an immediate withdrawal via the process-exit event.
 - Reproducible script: `scripts/phase0-daemon-isolated.sh`.
+
+### 12.11 Source Guard nftables Verification
+
+`pve-routedctl source-guard -apply` was verified in an isolated network namespace with real `nft`:
+
+- A TAP-like veth interface and allowed source `10.66.100.11/32` could ping the gateway before and after applying the table.
+- A source outside `source_accept_ranges` (`192.0.2.1/32`) was dropped after applying the table.
+- The generated `table inet pve_routed` contained the per-TAP rule.
+- Reproducible script: `scripts/phase0-sourceguard-isolated.sh`.

@@ -56,6 +56,27 @@ func TestVerifyDesiredWrongBridge(t *testing.T) {
 	}
 }
 
+func TestVerifyAbsent(t *testing.T) {
+	p := netip.MustParsePrefix("10.66.100.21/32")
+	v := &fakeVerifier{routeJSON: []byte(`{}`), bgpJSON: []byte(`{}`)}
+	if err := VerifyAbsent(context.Background(), v, []netip.Prefix{p}); err != nil {
+		t.Fatal(err)
+	}
+	// A transient removed BGP path is also considered absent.
+	v = &fakeVerifier{routeJSON: []byte(`{}`), bgpJSON: []byte(`{"paths":[{"valid":false,"removed":true}]}`)}
+	if err := VerifyAbsent(context.Background(), v, []netip.Prefix{p}); err != nil {
+		t.Fatal(err)
+	}
+	v = &fakeVerifier{routeJSON: []byte(`{"10.66.100.21/32":[{"nexthops":[]}]}`), bgpJSON: []byte(`{}`)}
+	if err := VerifyAbsent(context.Background(), v, []netip.Prefix{p}); err == nil {
+		t.Fatal("expected FIB route still present")
+	}
+	v = &fakeVerifier{routeJSON: []byte(`{}`), bgpJSON: []byte(`{"paths":[{"valid":true}]}`)}
+	if err := VerifyAbsent(context.Background(), v, []netip.Prefix{p}); err == nil {
+		t.Fatal("expected BGP path still active")
+	}
+}
+
 func TestVerifyDesiredMissingBGP(t *testing.T) {
 	d := NewDesired()
 	p := netip.MustParsePrefix("10.66.100.21/32")

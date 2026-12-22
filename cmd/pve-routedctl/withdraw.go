@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/akam1o/pve-routed/internal/config"
@@ -32,6 +33,21 @@ func cmdWithdraw(args []string) error {
 		return err
 	}
 	current := frr.ParseRunningConfig(text, cfg)
+	prefixSet := map[netip.Prefix]bool{}
+	for k := range current.StaticRoutes {
+		if p, err := netip.ParsePrefix(k); err == nil {
+			prefixSet[p] = true
+		}
+	}
+	for k := range current.Networks {
+		if p, err := netip.ParsePrefix(k); err == nil {
+			prefixSet[p] = true
+		}
+	}
+	prefixes := make([]netip.Prefix, 0, len(prefixSet))
+	for p := range prefixSet {
+		prefixes = append(prefixes, p)
+	}
 	plan := frr.Diff(current, frr.NewDesired(), cfg)
 	for _, line := range plan.Lines {
 		fmt.Println(line)
@@ -57,6 +73,23 @@ func cmdWithdraw(args []string) error {
 		after := frr.ParseRunningConfig(text, cfg)
 		if remaining := frr.Diff(after, frr.NewDesired(), cfg); len(remaining.Lines) > 0 {
 			return fmt.Errorf("withdraw verification failed; remaining plan: %v", remaining.Lines)
+		}
+		if len(prefixes) > 0 {
+			deadline := time.Now().Add(3 * time.Second)
+			for {
+				err = frr.VerifyAbsent(ctx, runner, prefixes)
+				if err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					return fmt.Errorf("withdraw operational verification failed: %w", err)
+				}
+				select {
+				case <-ctx.Done():
+					return fmt.Errorf("withdraw operational verification failed: %w", err)
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
 		}
 	}
 	if err := state.Save(*statePath, map[ownership.RecordKey]ownership.Record{}); err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"strings"
 )
 
 // Verifier checks operational FRR state (FIB and BGP) after configuration is
@@ -99,6 +100,77 @@ func verifyRouteJSON(raw []byte, bridge string) error {
 		return fmt.Errorf("no nexthops found in route JSON")
 	}
 	return fmt.Errorf("no active FIB nexthop via %s", bridge)
+}
+
+// VerifyAbsent checks that the given prefixes are no longer present in the
+// FIB or as active BGP paths.
+func VerifyAbsent(ctx context.Context, v Verifier, prefixes []netip.Prefix) error {
+	for _, p := range prefixes {
+		raw, err := v.ShowIPRouteJSON(ctx, p)
+		if err != nil {
+			return fmt.Errorf("verify absent FIB %s: %w", p, err)
+		}
+		if !isAbsentJSON(raw) {
+			return fmt.Errorf("FIB route still present for %s", p)
+		}
+		raw, err = v.ShowBGPIPv4JSON(ctx, p)
+		if err != nil {
+			return fmt.Errorf("verify absent BGP %s: %w", p, err)
+		}
+		active, err := bgpHasActivePath(raw)
+		if err != nil {
+			return fmt.Errorf("verify absent BGP %s: %w", p, err)
+		}
+		if active {
+			return fmt.Errorf("BGP path still active for %s", p)
+		}
+	}
+	return nil
+}
+
+func isAbsentJSON(raw []byte) bool {
+	s := strings.TrimSpace(string(raw))
+	return s == "" || s == "{}" || s == "[]" || s == "null"
+}
+
+func bgpHasActivePath(raw []byte) (bool, error) {
+	if isAbsentJSON(raw) {
+		return false, nil
+	}
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return false, fmt.Errorf("decode JSON: %w", err)
+	}
+	var walk func(any) bool
+	walk = func(v any) bool {
+		switch x := v.(type) {
+		case map[string]any:
+			if paths, ok := x["paths"].([]any); ok {
+				for _, item := range paths {
+					m, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					if valid, ok := m["valid"].(bool); ok && valid {
+						return true
+					}
+				}
+			}
+			for _, child := range x {
+				if walk(child) {
+					return true
+				}
+			}
+		case []any:
+			for _, child := range x {
+				if walk(child) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(doc), nil
 }
 
 func verifyBGPJSON(raw []byte) error {

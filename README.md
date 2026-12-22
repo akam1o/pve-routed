@@ -73,6 +73,10 @@ networks:
       vip_pool: 10.66.101.0/24
 ```
 
+## Release Packages
+
+Publishing a GitHub Release triggers `.github/workflows/release.yml`, which builds Linux `amd64` and `arm64` `.deb` packages, uploads them as workflow artifacts, and attaches the packages plus `SHA256SUMS` to the GitHub Release.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

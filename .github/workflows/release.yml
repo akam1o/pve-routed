@@ -1,0 +1,94 @@
+name: Release Packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (without leading v)"
+        required: true
+        default: "0.1.0-dev"
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Determine version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            V="${TAG#v}"
+          else
+            V="${INPUT_VERSION}"
+          fi
+          if [ -z "$V" ]; then
+            echo "version is empty" >&2
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Build binaries
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p "dist/bin-${ARCH}"
+          GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "dist/bin-${ARCH}/pve-routed" ./cmd/pve-routed
+          GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-s -w" -o "dist/bin-${ARCH}/pve-routedctl" ./cmd/pve-routedctl
+
+      - name: Build Debian package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          PREBUILT_BIN_DIR="$PWD/dist/bin-${ARCH}" \
+            OUT_DIR=dist \
+            bash packaging/deb/build.sh
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pve-routed-deb-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+
+  release-assets:
+    needs: package
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: pve-routed-deb-*
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum ./*.deb > SHA256SUMS
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" dist/*.deb dist/SHA256SUMS --clobber

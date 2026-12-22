@@ -6,12 +6,18 @@ ARCH="${ARCH:-amd64}"
 OUT_DIR="${OUT_DIR:-dist}"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
+chmod 0755 "$ROOT"
 
 mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/lib/systemd/system" \
   "$ROOT/etc/pve-routed" "$ROOT/usr/share/doc/pve-routed"
 
-GOOS=linux GOARCH="$ARCH" go build -o "$ROOT/usr/bin/pve-routed" ./cmd/pve-routed
-GOOS=linux GOARCH="$ARCH" go build -o "$ROOT/usr/bin/pve-routedctl" ./cmd/pve-routedctl
+if [ -n "${PREBUILT_BIN_DIR:-}" ]; then
+  install -m 0755 "$PREBUILT_BIN_DIR/pve-routed" "$ROOT/usr/bin/pve-routed"
+  install -m 0755 "$PREBUILT_BIN_DIR/pve-routedctl" "$ROOT/usr/bin/pve-routedctl"
+else
+  GOOS=linux GOARCH="$ARCH" go build -o "$ROOT/usr/bin/pve-routed" ./cmd/pve-routed
+  GOOS=linux GOARCH="$ARCH" go build -o "$ROOT/usr/bin/pve-routedctl" ./cmd/pve-routedctl
+fi
 install -m 0644 packaging/systemd/pve-routed.service "$ROOT/lib/systemd/system/pve-routed.service"
 install -m 0644 examples/config.yaml "$ROOT/etc/pve-routed/config.yaml"
 install -m 0644 README.md "$ROOT/usr/share/doc/pve-routed/README.md"

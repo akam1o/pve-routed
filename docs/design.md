@@ -409,3 +409,7 @@ The multi-node simulation test `TestAcceptanceSnapshotDriftAndMigration` verifie
 ### 12.8 LinkWatcher Runtime Verification
 
 `pve-routedctl watch-links` was run in an isolated network namespace on PVE 9.3.1. Creating and deleting `tap101i0` produced `resync`, `new` (VMID 101, NIC 0), and `delete` (VMID 101, NIC 0) events through rtnetlink. Reproducible script: `scripts/phase0-linkwatcher-isolated.sh`.
+
+### 12.9 Debian Package Build Verification
+
+`packaging/deb/build.sh` was run on PVE 9.3.1 with prebuilt Linux amd64 binaries. `dpkg-deb --info` and `dpkg-deb --contents` verified the package metadata, conffile, systemd unit, binaries, and documentation. The temporary build directory was removed afterward.

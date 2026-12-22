@@ -4,8 +4,12 @@ A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses 
 
 ## Supported Platforms
 
-- Proxmox VE 8 (Debian 12 `bookworm`)
-- Proxmox VE 9 (Debian 13 `trixie`)
+Proxmox VE follows a Debian release as its base OS. This project targets the Debian releases used by PVE 8 and PVE 9:
+
+| Proxmox VE | Debian base | Package / CI status | Notes |
+|---|---|---|---|
+| PVE 8.x | Debian 12 (`bookworm`) | Package build is covered by CI in a Debian 12 container | FRR on PVE 8 is older than the FRR 10.6.1 verified on PVE 9; verify FRR syntax and JSON output on a PVE 8 test node before production |
+| PVE 9.x | Debian 13 (`trixie`) | Verified on PVE 9.3.1 / Debian 13.8 with FRR 10.6.1 | Reference platform for the isolated Phase 0 checks |
 
 Linux `amd64` is the primary target; `arm64` packages are also built. Binaries are built with `CGO_ENABLED=0` so the same package works on both Debian releases.
 

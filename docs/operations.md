@@ -1,5 +1,10 @@
 # Operations Guide
 
+## Supported Proxmox Versions
+
+- Proxmox VE 8.x uses Debian 12 (`bookworm`). Package building is covered by CI; verify the older FRR version on a PVE 8 test node before production.
+- Proxmox VE 9.x uses Debian 13 (`trixie`). Verified on PVE 9.3.1 / Debian 13.8 / FRR 10.6.1.
+
 ## Safety Rules
 
 - Do not restart Proxmox nodes or reload networking/FRR on live nodes without a maintenance window.

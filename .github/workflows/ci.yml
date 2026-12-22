@@ -23,3 +23,23 @@ jobs:
         run: GOOS=linux GOARCH=amd64 go build ./...
       - name: Build Linux arm64
         run: GOOS=linux GOARCH=arm64 go build ./...
+
+  debian-package:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [bookworm, trixie]
+    container: debian:${{ matrix.distro }}
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl git dpkg-dev
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build Debian package
+        run: VERSION=0.1.0-dev bash packaging/deb/build.sh

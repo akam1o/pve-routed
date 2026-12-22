@@ -15,8 +15,8 @@ if [ -n "${PREBUILT_BIN_DIR:-}" ]; then
   install -m 0755 "$PREBUILT_BIN_DIR/pve-routed" "$ROOT/usr/bin/pve-routed"
   install -m 0755 "$PREBUILT_BIN_DIR/pve-routedctl" "$ROOT/usr/bin/pve-routedctl"
 else
-  GOOS=linux GOARCH="$ARCH" go build -o "$ROOT/usr/bin/pve-routed" ./cmd/pve-routed
-  GOOS=linux GOARCH="$ARCH" go build -o "$ROOT/usr/bin/pve-routedctl" ./cmd/pve-routedctl
+  CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags="-s -w" -o "$ROOT/usr/bin/pve-routed" ./cmd/pve-routed
+  CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -ldflags="-s -w" -o "$ROOT/usr/bin/pve-routedctl" ./cmd/pve-routedctl
 fi
 install -m 0644 packaging/systemd/pve-routed.service "$ROOT/lib/systemd/system/pve-routed.service"
 install -m 0644 examples/config.yaml "$ROOT/etc/pve-routed/config.yaml"

@@ -2,6 +2,13 @@
 
 A per-node daemon and management CLI for advertising fixed IPv4 `/32` addresses of QEMU VMs on Proxmox VE into an L3-only fabric from the host's FRR. See [docs/design.md](docs/design.md) for the design and [docs/operations.md](docs/operations.md) for rollout, failure handling, and withdrawal procedures.
 
+## Supported Platforms
+
+- Proxmox VE 8 (Debian 12 `bookworm`)
+- Proxmox VE 9 (Debian 13 `trixie`)
+
+Linux `amd64` is the primary target; `arm64` packages are also built. Binaries are built with `CGO_ENABLED=0` so the same package works on both Debian releases.
+
 ## Current Implementation Scope
 
 - Strict configuration loading and validation (unknown keys, duplicate keys, overlapping pools, reserved IPs, `source_accept_ranges`, BGP peer authorization)

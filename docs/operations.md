@@ -60,7 +60,7 @@ Send `SIGHUP` to reload `/etc/pve-routed/config.yaml` without restarting the ser
 systemctl kill -s HUP pve-routed
 ```
 
-Invalid configuration is rejected and the previous good configuration is kept. Changes to `mode`, `proxmox.node`, `events`, or `metrics` require a service restart; changes to networks, BGP peers, FRR settings, snapshots, source guard, and reconcile intervals are applied on reload.
+Invalid configuration is rejected and the previous good configuration is kept. In active mode, host preflight is also re-run for the new networks before the reload is accepted. Changes to `mode`, `proxmox.node`, `events`, or `metrics` require a service restart; changes to networks, BGP peers, FRR settings, snapshots, source guard, and reconcile intervals are applied on reload.
 
 ## Failure Handling
 

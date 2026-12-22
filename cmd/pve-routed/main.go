@@ -229,6 +229,19 @@ func main() {
 		if newCfg.Metrics != cfg.Metrics {
 			return fmt.Errorf("metrics changes require restart")
 		}
+		if newCfg.Mode == "active" && !*skipCheck {
+			bridges := make([]string, 0, len(newCfg.Networks))
+			for _, n := range newCfg.Networks {
+				bridges = append(bridges, n.Bridge)
+			}
+			report, err := preflight.AnalyzeHost(preflight.HostOptions{Bridges: bridges})
+			if err != nil {
+				return fmt.Errorf("preflight on reload: %w", err)
+			}
+			if !report.OK() {
+				return fmt.Errorf("preflight on reload found errors")
+			}
+		}
 		newClient, err := proxmox.NewClient(newCfg.Proxmox.Endpoint, newCfg.Proxmox.TokenFile, newCfg.Proxmox.CAFile)
 		if err != nil {
 			return err

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 - 2026-12-23
+
+### Changed
+
+- Removed the `networks[].gateway` configuration field. L3 `/32` networking has no subnet/gateway concept; existing configs containing `gateway` are rejected as an unknown key.
+- Removed gateway-related Ansible variables; the managed bridge is configured as `inet manual`.
+- FRR VM peer `update-source` is emitted only when `pve_routed_frr_update_source` is set.
+- Clarified architecture and README documentation for gateway-less `/32` networking.
+
 ## 0.1.1 - 2026-12-22
 
 ### Added

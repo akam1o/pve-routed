@@ -1,6 +1,8 @@
 package preflight
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -66,6 +68,36 @@ func TestBridgeWithPhysicalPortsWarns(t *testing.T) {
 	checks := CheckBridge("vmbr_bgp", interfaces, files)
 	if !hasSeverity(checks, "bridge-no-ports", SeverityWarning) {
 		t.Fatalf("expected bridge_ports warning: %+v", checks)
+	}
+}
+
+func TestForwardingChecks(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, value string) {
+		t.Helper()
+		p := root + "/" + rel
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(value+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("net/ipv4/ip_forward", "1")
+	write("net/ipv4/conf/vmbr_bgp/forwarding", "0")
+	checks := CheckForwarding("vmbr_bgp", root)
+	if !hasSeverity(checks, "bridge-forwarding", SeverityError) {
+		t.Fatalf("expected bridge forwarding error: %+v", checks)
+	}
+	write("net/ipv4/conf/vmbr_bgp/forwarding", "1")
+	checks = CheckForwarding("vmbr_bgp", root)
+	if !hasSeverity(checks, "bridge-forwarding", SeverityOK) {
+		t.Fatalf("expected bridge forwarding ok: %+v", checks)
+	}
+	write("net/ipv4/ip_forward", "0")
+	checks = CheckForwarding("vmbr_bgp", root)
+	if !hasSeverity(checks, "ip-forward", SeverityError) {
+		t.Fatalf("expected ip_forward error: %+v", checks)
 	}
 }
 

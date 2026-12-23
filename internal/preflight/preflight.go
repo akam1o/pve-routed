@@ -44,6 +44,7 @@ type HostOptions struct {
 	InterfacesDir  string
 	FRRConf        string
 	FRRLocalConf   string
+	ProcSys        string
 	SDNFRR         bool
 }
 
@@ -60,6 +61,9 @@ func AnalyzeHost(opts HostOptions) (Report, error) {
 	}
 	if opts.FRRLocalConf == "" {
 		opts.FRRLocalConf = "/etc/frr/frr.conf.local"
+	}
+	if opts.ProcSys == "" {
+		opts.ProcSys = "/proc/sys"
 	}
 	var report Report
 	interfaces, err := os.ReadFile(opts.InterfacesFile)
@@ -87,6 +91,7 @@ func AnalyzeHost(opts HostOptions) (Report, error) {
 	}
 	for _, bridge := range opts.Bridges {
 		report.Checks = append(report.Checks, CheckBridge(bridge, string(interfaces), files)...)
+		report.Checks = append(report.Checks, CheckForwarding(bridge, opts.ProcSys)...)
 	}
 	frrConf, _ := os.ReadFile(opts.FRRConf)
 	frrLocal, localErr := os.ReadFile(opts.FRRLocalConf)
@@ -219,6 +224,45 @@ func ifaceOption(content, iface, key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// CheckForwarding verifies that IPv4 forwarding is enabled globally and on the
+// VM bridge. Setting net.ipv4.ip_forward=1 does not update existing interfaces,
+// so a bridge created before sysctl runs can remain at forwarding=0 and drop
+// guest return traffic.
+func CheckForwarding(bridge, procSys string) []Check {
+	var checks []Check
+	add := func(name string, sev Severity, msg string) {
+		checks = append(checks, Check{Name: name, OK: sev == SeverityOK, Severity: sev, Message: msg})
+	}
+	read := func(rel string) (string, error) {
+		b, err := os.ReadFile(filepath.Join(procSys, rel))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	ipForward, err := read("net/ipv4/ip_forward")
+	if err != nil {
+		add("ip-forward", SeverityWarning, fmt.Sprintf("cannot read net.ipv4.ip_forward: %v", err))
+	} else if ipForward != "1" {
+		add("ip-forward", SeverityError,
+			fmt.Sprintf("net.ipv4.ip_forward is %q; set it to 1", ipForward))
+	} else {
+		add("ip-forward", SeverityOK, "net.ipv4.ip_forward is enabled")
+	}
+	bridgeForward, err := read("net/ipv4/conf/" + bridge + "/forwarding")
+	if err != nil {
+		add("bridge-forwarding", SeverityWarning,
+			fmt.Sprintf("cannot read net.ipv4.conf.%s.forwarding: %v", bridge, err))
+	} else if bridgeForward != "1" {
+		add("bridge-forwarding", SeverityError,
+			fmt.Sprintf("net.ipv4.conf.%s.forwarding is %q; set it to 1 (net.ipv4.ip_forward=1 does not update existing interfaces)", bridge, bridgeForward))
+	} else {
+		add("bridge-forwarding", SeverityOK,
+			fmt.Sprintf("net.ipv4.conf.%s.forwarding is enabled", bridge))
+	}
+	return checks
 }
 
 // CheckFRR verifies that the Ansible-managed base FRR configuration will

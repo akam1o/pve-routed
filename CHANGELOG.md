@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The Ansible role sysctl template now sets `net.ipv4.conf.<bridge>.forwarding = 1` explicitly. `net.ipv4.ip_forward = 1` does not update existing bridge interfaces, so a bridge created before sysctl ran could remain at `forwarding=0` and drop guest return traffic.
+- Host preflight now checks `net.ipv4.ip_forward` and per-bridge `net.ipv4.conf.<bridge>.forwarding` and reports disabled forwarding as an error.
+
+### Documentation
+
+- Documented PVE API token setup (`PVEAuditor` on the user and `--privsep 0`), guest default next-hop/excluded-address configuration, and per-bridge forwarding requirements.
+
 ## 0.2.1 - 2026-12-23
 
 ### Added

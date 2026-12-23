@@ -37,7 +37,7 @@ Each host has an isolated `vmbr_bgp` with no physical ports and no cross-host L2
 
 Host responsibilities configured outside the daemon:
 
-- IPv4 forwarding, ICMP redirect suppression on the VM bridge, rp_filter/asymmetric-routing alignment, and firewall forwarding rules.
+- IPv4 forwarding (`net.ipv4.ip_forward=1` and `net.ipv4.conf.<bridge>.forwarding=1`), ICMP redirect suppression on the VM bridge, rp_filter/asymmetric-routing alignment, and firewall forwarding rules. `net.ipv4.ip_forward=1` does not update existing interfaces, so a bridge created before sysctl runs can remain at `forwarding=0` and drop guest return traffic.
 - Persistent bridge definition outside `/etc/network/interfaces.d/sdn`.
 - FRR base configuration and Leaf outbound filtering.
 

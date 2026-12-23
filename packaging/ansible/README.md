@@ -36,7 +36,7 @@ Key variables (see `roles/pve_routed/defaults/main.yml`):
 - `pve_routed_manage_bridge`: write `/etc/network/interfaces.d/pve-routed-<bridge>`
 - `pve_routed_manage_frr_local`: write the FRR base config
 - `pve_routed_frr_config_path`: target path, default `/etc/frr/frr.conf.local` (SDN-safe); use `/etc/frr/frr.conf` only when PVE SDN FRR is not managing FRR
-- `pve_routed_manage_sysctl`: write `/etc/sysctl.d/90-pve-routed.conf`
+- `pve_routed_manage_sysctl`: write `/etc/sysctl.d/90-pve-routed.conf` (includes `net.ipv4.ip_forward=1` and per-bridge `forwarding=1`, `send_redirects=0`, `rp_filter`)
 - `pve_routed_start_service`: enable and start `pve-routed`
 - `pve_routed_reload_frr`: allow the FRR reload handler (default false)
 - `pve_routed_frr_extra_config`: environment-specific leaf/BGP configuration

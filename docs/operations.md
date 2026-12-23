@@ -26,6 +26,23 @@ pve-routedctl preflight -config /etc/pve-routed/config.yaml
 pve-routedctl phase0 -config /etc/pve-routed/config.yaml
 ```
 
+## PVE API Token
+
+Create a read-only token and grant `PVEAuditor` to the user with token privilege separation disabled, then place the token secret in `/etc/pve-routed/api-token` (mode `0600`):
+
+```bash
+pveum user add pve-routed@pve
+pveum acl modify / --users pve-routed@pve --roles PVEAuditor
+pveum user token add pve-routed@pve node0001 --privsep 0
+install -m 0600 /dev/null /etc/pve-routed/api-token
+```
+
+`pve-routedctl discover` returns `vms=0` or `complete=false` with permission errors when the token cannot read VM config/status. Verify that `/cluster/resources?type=vm` and `/nodes/<node>/qemu/<vmid>/config?current=1` succeed with the token.
+
+## Guest Default Next Hop
+
+`pve-routed` does not model a subnet or gateway. If guests need a default route on the isolated bridge, configure a deployment-specific next-hop address on the bridge (for example `10.66.100.1/32`) and add it to `networks[].excluded_addresses` so it is not treated as a VM address, then set `gw` in the VM `ipconfigN`. Ensure `net.ipv4.conf.<bridge>.forwarding=1` is set explicitly so return traffic from guests is forwarded.
+
 ## Isolated FRR Check
 
 On a test node where `frr.service` is inactive, run the isolated Phase 0 check. It uses a private mount and network namespace and does not modify the host `/etc/frr`, `/run/frr`, or network:

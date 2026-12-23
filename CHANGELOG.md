@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 - 2026-12-23
+
+### Added
+
+- BGP unnumbered Leaf-facing interface support in the Ansible role via `pve_routed_bgp_unnumbered_interfaces` and optional `pve_routed_bgp_leaf_route_map_out`.
+- Isolated verification script for BGP unnumbered host/Leaf IPv4 `/32` route exchange over IPv6 link-local.
+
 ## 0.2.0 - 2026-12-23
 
 ### Changed

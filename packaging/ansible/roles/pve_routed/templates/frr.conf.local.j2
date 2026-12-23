@@ -16,11 +16,20 @@ router bgp {{ pve_routed_frr_asn }}
  neighbor PVE-VM update-source {{ pve_routed_frr_update_source }}
 {% endif %}
  neighbor PVE-VM disable-connected-check
+{% for iface in pve_routed_bgp_unnumbered_interfaces %}
+ neighbor {{ iface }} interface remote-as external
+{% endfor %}
  address-family ipv4 unicast
   network {{ pve_routed_frr_representative_ip }}/32
   neighbor PVE-VM activate
   neighbor PVE-VM route-map RM-VM-DENY in
   neighbor PVE-VM route-map RM-VM-DENY out
+{% for iface in pve_routed_bgp_unnumbered_interfaces %}
+  neighbor {{ iface }} activate
+{% if pve_routed_bgp_leaf_route_map_out | length > 0 %}
+  neighbor {{ iface }} route-map {{ pve_routed_bgp_leaf_route_map_out }} out
+{% endif %}
+{% endfor %}
  exit-address-family
 !
 {{ pve_routed_frr_extra_config }}

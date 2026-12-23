@@ -31,6 +31,8 @@ Key variables (see `roles/pve_routed/defaults/main.yml`):
 - `pve_routed_frr_update_source`: optional BGP `update-source` for the VM peer group; set separately when needed
 - `pve_routed_fixed_pools`: list of fixed pools on the bridge (multiple `/24`, `/23`, etc.)
 - `pve_routed_bgp_enabled`, `pve_routed_bgp_*`, `pve_routed_bgp_peers`: BGP config for generated config
+- `pve_routed_bgp_unnumbered_interfaces`: leaf-facing interfaces configured as BGP unnumbered (`neighbor <iface> interface remote-as external`)
+- `pve_routed_bgp_leaf_route_map_out`: optional outbound route-map for BGP unnumbered leaf neighbors
 - `pve_routed_manage_bridge`: write `/etc/network/interfaces.d/pve-routed-<bridge>`
 - `pve_routed_manage_frr_local`: write the FRR base config
 - `pve_routed_frr_config_path`: target path, default `/etc/frr/frr.conf.local` (SDN-safe); use `/etc/frr/frr.conf` only when PVE SDN FRR is not managing FRR

@@ -16,6 +16,10 @@ pve_routed_bgp_local_as: 65200
 pve_routed_bgp_remote_as: 65300
 pve_routed_bgp_vip_pool: 10.66.101.0/24
 pve_routed_bgp_peers: []
+# Leaf-facing interfaces using BGP unnumbered over IPv6 link-local.
+pve_routed_bgp_unnumbered_interfaces: []
+# Optional outbound route-map applied to BGP unnumbered leaf neighbors.
+pve_routed_bgp_leaf_route_map_out: ""
 pve_routed_metrics_listen: ""
 
 pve_routed_manage_bridge: false

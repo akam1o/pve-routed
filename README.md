@@ -9,6 +9,7 @@ See [docs/architecture.md](docs/architecture.md) for the architecture and [docs/
 - Read-only Proxmox VE API discovery with inventory cache and targeted refetch.
 - Fixed `/32` route ownership with same-bridge first-wins duplicate handling.
 - Generated FRR static routes, BGP `network` statements, prefix-lists, route-maps, and neighbors.
+- BGP unnumbered Leaf-facing interfaces over IPv6 link-local via the Ansible role (`pve_routed_bgp_unnumbered_interfaces`).
 - `vtysh` apply without a shell, running-config read-back, and FIB/BGP verification.
 - Read-only rtnetlink TAP watcher, per-VMID debounce queue, transition rechecks, and pidfd process-exit monitoring.
 - Optional QMP event client (pidfd remains the default on PVE 9.3.1).
@@ -161,6 +162,7 @@ Reproducible isolated checks are in `scripts/`:
 
 - `phase0-frr-isolated.sh`
 - `phase0-ebgp-isolated.sh`
+- `phase0-bgp-unnumbered-isolated.sh`
 - `phase0-ifupdown2-isolated.sh`
 - `phase0-vrrp-isolated.sh`
 - `phase0-end-to-end-isolated.sh`
